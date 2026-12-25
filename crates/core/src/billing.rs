@@ -315,7 +315,7 @@ pub struct ModelPriceInput {
     pub search_price: f64,
     pub tiers: String,
     pub periods: String,
-    /// JSON object from protocol to dialect name, e.g. `{"openai_chat":"thinking"}`.
+    /// JSON object from protocol to dialect name, e.g. `{"openai_chat":"deepseek"}`.
     pub native_dialects: String,
 }
 

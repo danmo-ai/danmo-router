@@ -1,15 +1,16 @@
 //! Protocol dialects.
 //!
-//! A dialect is one vendor's full wire spec of a protocol. The inbound dialect of a request is
-//! the model's native dialect on that protocol (`standard` when unset); the upstream dialect is
-//! the one configured on the channel's model row. The relay crate implements the codecs; this
-//! registry only names them and lists their usage field sets.
+//! Conversational dialect names come from `model-client`'s builtin registry. This module adds
+//! the router-only `opaque` and `embeddings` entries and lists the usage field sets each
+//! dialect reports. The relay crate applies the matching `DialectSpec` when converting.
 
 use crate::error::{AppError, AppResult};
 use crate::protocol::Protocol;
 use crate::usage::{self, UsageAdapter};
+use model_client::DialectRegistry;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 pub const STANDARD: &str = "standard";
 pub const OPAQUE: &str = "opaque";
@@ -58,21 +59,51 @@ pub static DIALECTS: &[Dialect] = &[
     opaque(OpenaiChat, &["openai_chat"]),
     d(
         OpenaiChat,
-        "thinking",
+        "deepseek",
         &["deepseek_chat"],
-        "DeepSeek / Ark / GLM: thinking.type + reasoning_effort",
+        "DeepSeek: thinking.type + reasoning_effort",
     ),
     d(
         OpenaiChat,
-        "enable_thinking",
+        "qwen",
         &["openai_chat"],
-        "Bailian: enable_thinking + thinking_budget",
+        "Qwen: enable_thinking + thinking_budget",
     ),
     d(
         OpenaiChat,
         "kimi",
         &["kimi_chat"],
         "Kimi: thinking.type + reasoning_effort",
+    ),
+    d(
+        OpenaiChat,
+        "kimi_code",
+        &["kimi_chat"],
+        "Kimi Code: thinking always on",
+    ),
+    d(
+        OpenaiChat,
+        "kimi_k3",
+        &["kimi_chat"],
+        "Kimi K3: reasoning_effort, off maps to low",
+    ),
+    d(
+        OpenaiChat,
+        "glm",
+        &["deepseek_chat"],
+        "GLM: thinking.type + reasoning_effort + clear_thinking",
+    ),
+    d(
+        OpenaiChat,
+        "minimax",
+        &["openai_chat"],
+        "MiniMax: thinking adaptive, reasoning_split, base_resp errors",
+    ),
+    d(
+        OpenaiChat,
+        "grok",
+        &["openai_chat"],
+        "Grok: reasoning_effort, off maps to low",
     ),
     d(
         OpenaiChat,
@@ -93,12 +124,6 @@ pub static DIALECTS: &[Dialect] = &[
         "Hunyuan: enable_enhancement / search_info / citation",
     ),
     d(
-        OpenaiChat,
-        "minimax",
-        &["openai_chat"],
-        "MiniMax: thinking adaptive, reasoning_split, base_resp errors",
-    ),
-    d(
         OpenaiResponses,
         STANDARD,
         &["openai_responses"],
@@ -107,9 +132,9 @@ pub static DIALECTS: &[Dialect] = &[
     opaque(OpenaiResponses, &["openai_responses"]),
     d(
         OpenaiResponses,
-        "thinking",
+        "qwen",
         &["openai_responses"],
-        "Bailian / Ark: thinking.type + reasoning.effort",
+        "Qwen Responses: reasoning_content",
     ),
     d(
         AnthropicMessages,
@@ -120,7 +145,7 @@ pub static DIALECTS: &[Dialect] = &[
     opaque(AnthropicMessages, &["anthropic_messages"]),
     d(
         AnthropicMessages,
-        "effort",
+        "minimax",
         &["anthropic_messages"],
         "MiniMax Anthropic: output_config.effort, adaptive thinking",
     ),
@@ -151,6 +176,12 @@ pub fn validate(protocol: Protocol, name: &str) -> AppResult<&'static Dialect> {
     find(protocol, name).ok_or_else(|| {
         AppError::BadRequest(format!("unknown dialect '{name}' for protocol {protocol}"))
     })
+}
+
+/// Builtin `model-client` dialect specs. Opaque and embeddings have no spec.
+pub fn specs() -> &'static DialectRegistry {
+    static SPECS: OnceLock<DialectRegistry> = OnceLock::new();
+    SPECS.get_or_init(DialectRegistry::builtin)
 }
 
 impl Dialect {
@@ -252,10 +283,32 @@ mod tests {
     }
 
     #[test]
+    fn conversational_dialects_match_model_client() {
+        let registry = specs();
+        for d in DIALECTS {
+            if d.opaque || d.protocol == Embeddings {
+                continue;
+            }
+            let id = model_client::DialectId::new(d.id());
+            let spec = registry.get(&id).unwrap_or_else(|_| panic!("{}", d.id()));
+            assert_eq!(spec.protocol.as_str(), d.protocol.as_str());
+        }
+        for spec in registry.specs() {
+            let protocol = Protocol::parse(spec.protocol.as_str()).expect("known protocol");
+            let name = spec.id.as_str().rsplit('/').next().unwrap();
+            assert!(
+                find(protocol, name).is_some(),
+                "model-client dialect {} missing from router registry",
+                spec.id
+            );
+        }
+    }
+
+    #[test]
     fn render_uses_the_spec_field_set() {
-        let thinking = find(OpenaiChat, "thinking").unwrap();
-        assert_eq!(thinking.render_for("deepseek_chat").name(), "deepseek_chat");
-        assert_eq!(thinking.render_for("openai_chat").name(), "deepseek_chat");
+        let deepseek = find(OpenaiChat, "deepseek").unwrap();
+        assert_eq!(deepseek.render_for("deepseek_chat").name(), "deepseek_chat");
+        assert_eq!(deepseek.render_for("openai_chat").name(), "deepseek_chat");
         assert_eq!(
             standard(OpenaiChat).render_for("qianfan_chat").name(),
             "openai_chat"
@@ -271,14 +324,15 @@ mod tests {
     #[test]
     fn native_dialects_parse_and_validate() {
         let n =
-            NativeDialects::parse(r#"{"openai_chat":"thinking","anthropic_messages":"standard"}"#)
+            NativeDialects::parse(r#"{"openai_chat":"deepseek","anthropic_messages":"standard"}"#)
                 .unwrap();
-        assert_eq!(n.get(OpenaiChat).name, "thinking");
+        assert_eq!(n.get(OpenaiChat).name, "deepseek");
         assert_eq!(n.get(Gemini).name, STANDARD);
         assert!(n.configured(Gemini).is_none());
         assert!(NativeDialects::parse(r#"{"openai_chat":"nope"}"#).is_err());
         assert!(NativeDialects::parse(r#"{"openai_chat":"opaque"}"#).is_err());
-        assert!(NativeDialects::parse(r#"{"gemini":"thinking"}"#).is_err());
+        assert!(NativeDialects::parse(r#"{"openai_chat":"thinking"}"#).is_err());
+        assert!(NativeDialects::parse(r#"{"gemini":"deepseek"}"#).is_err());
         assert!(NativeDialects::parse("").unwrap().to_json().is_empty());
     }
 }

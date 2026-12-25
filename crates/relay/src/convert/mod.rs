@@ -1,7 +1,8 @@
 //! Conversion through the IR. Each conversational protocol has one base codec and each dialect
-//! layers its spec on top (see `crate::dialect`); any pair of dialects is a decode followed by
-//! an encode. Converters never look at model names and never change reasoning settings beyond
-//! mapping their representation. Unknown fields survive conversions within one protocol.
+//! layers its `model-client` `DialectSpec` on top (see `crate::dialect`); any pair of dialects
+//! is a decode followed by an encode. Converters never look at model names and never change
+//! reasoning settings beyond mapping their representation. Unknown fields survive conversions
+//! within one protocol.
 
 mod chat;
 mod gemini;

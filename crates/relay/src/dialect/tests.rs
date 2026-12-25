@@ -26,57 +26,49 @@ fn chat(extra: Value) -> Value {
 const CHAT: Protocol = OpenaiChat;
 
 #[test]
-fn thinking_roundtrips_through_standard() {
+fn deepseek_roundtrips_through_standard() {
     let ds = chat(json!({"thinking": {"type": "enabled"}, "reasoning_effort": "high"}));
-    let same = conv((CHAT, "thinking"), (CHAT, "thinking"), ds.clone());
+    let same = conv((CHAT, "deepseek"), (CHAT, "deepseek"), ds.clone());
     assert_eq!(same["thinking"], json!({"type": "enabled"}));
     assert_eq!(same["reasoning_effort"], "high");
 
-    let std = conv((CHAT, "thinking"), (CHAT, "standard"), ds);
+    let std = conv((CHAT, "deepseek"), (CHAT, "standard"), ds);
     assert!(std.get("thinking").is_none());
     assert_eq!(std["reasoning_effort"], "high");
 
     let off = conv(
-        (CHAT, "thinking"),
+        (CHAT, "deepseek"),
         (CHAT, "standard"),
         chat(json!({"thinking": {"type": "disabled"}})),
     );
     assert_eq!(off["reasoning_effort"], "none");
-    let back = conv((CHAT, "standard"), (CHAT, "thinking"), off);
+    let back = conv((CHAT, "standard"), (CHAT, "deepseek"), off);
     assert_eq!(back["thinking"], json!({"type": "disabled"}));
     assert!(back.get("reasoning_effort").is_none());
 }
 
 #[test]
-fn enable_thinking_maps_switch_and_budget() {
+fn qwen_maps_switch_and_budget() {
     let bailian = chat(json!({"enable_thinking": true, "thinking_budget": 4096}));
-    let same = conv(
-        (CHAT, "enable_thinking"),
-        (CHAT, "enable_thinking"),
-        bailian.clone(),
-    );
+    let same = conv((CHAT, "qwen"), (CHAT, "qwen"), bailian.clone());
     assert_eq!(same["enable_thinking"], true);
     assert_eq!(same["thinking_budget"], 4096);
     assert!(same.get("reasoning_effort").is_none());
 
-    let ds = conv((CHAT, "enable_thinking"), (CHAT, "thinking"), bailian);
+    let ds = conv((CHAT, "qwen"), (CHAT, "deepseek"), bailian);
     assert_eq!(ds["thinking"], json!({"type": "enabled"}));
     assert_eq!(ds["reasoning_effort"], "low");
 
     let off = conv(
-        (CHAT, "thinking"),
-        (CHAT, "enable_thinking"),
+        (CHAT, "deepseek"),
+        (CHAT, "qwen"),
         chat(json!({"thinking": {"type": "disabled"}})),
     );
     assert_eq!(off["enable_thinking"], false);
     assert!(off.get("thinking").is_none());
     assert!(off.get("reasoning_effort").is_none());
 
-    let unset = conv(
-        (CHAT, "thinking"),
-        (CHAT, "enable_thinking"),
-        chat(json!({})),
-    );
+    let unset = conv((CHAT, "deepseek"), (CHAT, "qwen"), chat(json!({})));
     assert!(unset.get("enable_thinking").is_none());
 }
 
@@ -86,6 +78,7 @@ fn kimi_and_qianfan_use_their_own_sizing() {
         chat(json!({"thinking": {"type": "enabled", "keep": "all"}, "reasoning_effort": "medium"}));
     let same = conv((CHAT, "kimi"), (CHAT, "kimi"), kimi.clone());
     assert_eq!(same["thinking"]["type"], "enabled");
+    assert_eq!(same["thinking"]["keep"], "all");
     assert_eq!(same["reasoning_effort"], "medium");
 
     let qf = conv((CHAT, "kimi"), (CHAT, "qianfan"), kimi);
@@ -97,11 +90,7 @@ fn kimi_and_qianfan_use_their_own_sizing() {
         json!({"thinking": {"type": "enabled"}, "thinking_budget": 2048,
         "web_search": {"enable": true}}),
     );
-    let bailian = conv(
-        (CHAT, "qianfan"),
-        (CHAT, "enable_thinking"),
-        qianfan.clone(),
-    );
+    let bailian = conv((CHAT, "qianfan"), (CHAT, "qwen"), qianfan.clone());
     assert_eq!(bailian["enable_thinking"], true);
     assert_eq!(bailian["thinking_budget"], 2048);
     assert_eq!(bailian["web_search"], json!({"enable": true}));
@@ -127,7 +116,7 @@ fn qianfan_ernie_owns_its_strategy_field() {
 #[test]
 fn hunyuan_has_no_thinking_switch() {
     let ds = chat(json!({"thinking": {"type": "enabled"}, "reasoning_effort": "high"}));
-    let hy = conv((CHAT, "thinking"), (CHAT, "hunyuan"), ds);
+    let hy = conv((CHAT, "deepseek"), (CHAT, "hunyuan"), ds);
     assert!(hy.get("reasoning_effort").is_none());
     assert!(hy.get("thinking").is_none());
     let own = chat(json!({"enable_enhancement": true, "search_info": true, "citation": true}));
@@ -144,7 +133,7 @@ fn minimax_is_adaptive_without_none_and_splits_reasoning() {
         chat(json!({"reasoning_effort": "minimal"})),
     );
     assert_eq!(on["thinking"], json!({"type": "adaptive"}));
-    assert_eq!(on["reasoning_effort"], "low");
+    assert_eq!(on["reasoning_effort"], "minimal");
     assert_eq!(on["reasoning_split"], true);
 
     let off = conv(
@@ -157,7 +146,7 @@ fn minimax_is_adaptive_without_none_and_splits_reasoning() {
 
     let back = conv(
         (CHAT, "minimax"),
-        (CHAT, "thinking"),
+        (CHAT, "deepseek"),
         chat(json!({"thinking": {"type": "adaptive"}, "reasoning_split": true})),
     );
     assert_eq!(back["thinking"], json!({"type": "enabled"}));
@@ -165,32 +154,27 @@ fn minimax_is_adaptive_without_none_and_splits_reasoning() {
 }
 
 #[test]
-fn responses_thinking_drops_reasoning_when_off() {
-    let body = json!({"model": "m", "input": "hi", "thinking": {"type": "disabled"},
-        "reasoning": {"effort": "high"}});
-    let out = conv(
-        (OpenaiResponses, "thinking"),
-        (OpenaiResponses, "thinking"),
-        body,
-    );
-    assert_eq!(out["thinking"], json!({"type": "disabled"}));
-    assert!(out.get("reasoning").is_none());
+fn responses_qwen_uses_reasoning_effort() {
+    let off = json!({"model": "m", "input": "hi", "reasoning": {"effort": "none"}});
+    let out = conv((OpenaiResponses, "qwen"), (OpenaiResponses, "qwen"), off);
+    assert_eq!(out["reasoning"]["effort"], "none");
+    assert!(out.get("thinking").is_none());
 
     let std = json!({"model": "m", "input": "hi", "reasoning": {"effort": "high"}});
-    let ark = conv(
+    let qwen = conv(
         (OpenaiResponses, "standard"),
-        (OpenaiResponses, "thinking"),
+        (OpenaiResponses, "qwen"),
         std,
     );
-    assert_eq!(ark["thinking"], json!({"type": "enabled"}));
-    assert_eq!(ark["reasoning"]["effort"], "high");
+    assert_eq!(qwen["reasoning"]["effort"], "high");
+    assert!(qwen.get("thinking").is_none());
 }
 
 #[test]
-fn anthropic_effort_uses_adaptive_thinking() {
+fn anthropic_minimax_uses_adaptive_thinking() {
     let out = conv(
-        (CHAT, "thinking"),
-        (AnthropicMessages, "effort"),
+        (CHAT, "deepseek"),
+        (AnthropicMessages, "minimax"),
         chat(json!({"thinking": {"type": "enabled"}, "reasoning_effort": "high"})),
     );
     assert_eq!(out["thinking"], json!({"type": "adaptive"}));
@@ -200,7 +184,7 @@ fn anthropic_effort_uses_adaptive_thinking() {
         "thinking": {"type": "enabled", "budget_tokens": 2048}});
     let kept = conv(
         (AnthropicMessages, "standard"),
-        (AnthropicMessages, "effort"),
+        (AnthropicMessages, "minimax"),
         budget,
     );
     assert_eq!(kept["thinking"]["type"], "enabled");
@@ -209,7 +193,7 @@ fn anthropic_effort_uses_adaptive_thinking() {
     let mm = json!({"model": "m", "max_tokens": 64, "messages": [{"role": "user", "content": "hi"}],
         "thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}});
     let std = conv(
-        (AnthropicMessages, "effort"),
+        (AnthropicMessages, "minimax"),
         (AnthropicMessages, "standard"),
         mm,
     );
@@ -218,8 +202,8 @@ fn anthropic_effort_uses_adaptive_thinking() {
     assert!(std.get("output_config").is_none());
 
     let off = conv(
-        (CHAT, "thinking"),
-        (AnthropicMessages, "effort"),
+        (CHAT, "deepseek"),
+        (AnthropicMessages, "minimax"),
         chat(json!({"thinking": {"type": "disabled"}})),
     );
     assert_eq!(off["thinking"], json!({"type": "disabled"}));
@@ -235,13 +219,13 @@ fn unknown_fields_survive_within_a_protocol_only() {
             {"role": "assistant", "content": "", "reasoning_content": "", "prefix": true}
         ]
     });
-    let qf = conv((CHAT, "thinking"), (CHAT, "qianfan"), body.clone());
+    let qf = conv((CHAT, "deepseek"), (CHAT, "qianfan"), body.clone());
     assert_eq!(qf["zz_vendor"], json!({"a": 1}));
     assert_eq!(qf["messages"][0]["name"], "bob");
     assert_eq!(qf["messages"][1]["prefix"], true);
     assert_eq!(qf["messages"][1]["reasoning_content"], "");
 
-    let msgs = conv((CHAT, "thinking"), (AnthropicMessages, "standard"), body);
+    let msgs = conv((CHAT, "deepseek"), (AnthropicMessages, "standard"), body);
     assert!(msgs.get("zz_vendor").is_none());
     assert!(msgs["messages"][0].get("name").is_none());
 }
@@ -276,7 +260,7 @@ fn reasoning_switch_converts_across_protocols() {
     let on = chat_turn(json!({"thinking": {"type": "enabled"}, "reasoning_effort": "high"}));
 
     let msgs = conv(
-        (CHAT, "thinking"),
+        (CHAT, "deepseek"),
         (AnthropicMessages, "standard"),
         on.clone(),
     );
@@ -291,7 +275,7 @@ fn reasoning_switch_converts_across_protocols() {
         json!([{"type": "text", "text": "a"}])
     );
 
-    let gemini = conv((CHAT, "thinking"), (Gemini, "standard"), on.clone());
+    let gemini = conv((CHAT, "deepseek"), (Gemini, "standard"), on.clone());
     assert_eq!(
         gemini["generationConfig"]["thinkingConfig"],
         json!({"thinkingBudget": 24576, "includeThoughts": true})
@@ -302,21 +286,21 @@ fn reasoning_switch_converts_across_protocols() {
     );
 
     let responses = conv(
-        (CHAT, "enable_thinking"),
-        (OpenaiResponses, "thinking"),
+        (CHAT, "qwen"),
+        (OpenaiResponses, "qwen"),
         chat(json!({"enable_thinking": true, "thinking_budget": 4096})),
     );
-    assert_eq!(responses["thinking"], json!({"type": "enabled"}));
+    assert!(responses.get("thinking").is_none());
     assert_eq!(responses["reasoning"]["effort"], "low");
 
     let off = chat_turn(json!({"thinking": {"type": "disabled"}}));
     let msgs_off = conv(
-        (CHAT, "thinking"),
+        (CHAT, "deepseek"),
         (AnthropicMessages, "standard"),
         off.clone(),
     );
     assert_eq!(msgs_off["thinking"], json!({"type": "disabled"}));
-    let gemini_off = conv((CHAT, "thinking"), (Gemini, "standard"), off);
+    let gemini_off = conv((CHAT, "deepseek"), (Gemini, "standard"), off);
     assert_eq!(
         gemini_off["generationConfig"]["thinkingConfig"],
         json!({"thinkingBudget": 0})
@@ -325,9 +309,8 @@ fn reasoning_switch_converts_across_protocols() {
 
 #[test]
 fn each_protocol_reads_its_reasoning_into_the_target_dialect() {
-    let ark = json!({"model": "m", "input": "hi", "thinking": {"type": "disabled"},
-        "reasoning": {"effort": "high"}});
-    let chat_off = conv((OpenaiResponses, "thinking"), (CHAT, "standard"), ark);
+    let ark = json!({"model": "m", "input": "hi", "reasoning": {"effort": "none"}});
+    let chat_off = conv((OpenaiResponses, "qwen"), (CHAT, "standard"), ark);
     assert_eq!(chat_off["reasoning_effort"], "none");
     assert!(chat_off.get("thinking").is_none());
 
@@ -346,7 +329,7 @@ fn each_protocol_reads_its_reasoning_into_the_target_dialect() {
         "thinking": {"type": "adaptive"},
         "output_config": {"effort": "high"}
     });
-    let minimax = conv((AnthropicMessages, "effort"), (CHAT, "minimax"), mm);
+    let minimax = conv((AnthropicMessages, "minimax"), (CHAT, "minimax"), mm);
     assert_eq!(minimax["thinking"], json!({"type": "adaptive"}));
     assert_eq!(minimax["reasoning_effort"], "high");
     assert_eq!(minimax["reasoning_split"], true);
@@ -361,7 +344,7 @@ fn dialect_only_fields_do_not_cross_protocols() {
         "enable_enhancement": true,
         "zz_client": 7
     }));
-    let msgs = conv((CHAT, "qianfan"), (AnthropicMessages, "effort"), body);
+    let msgs = conv((CHAT, "qianfan"), (AnthropicMessages, "minimax"), body);
     assert!(msgs.get("web_search").is_none());
     assert!(msgs.get("enable_enhancement").is_none());
     assert!(msgs.get("zz_client").is_none());
@@ -378,7 +361,7 @@ fn response_reasoning_converts_across_protocols() {
         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
     });
     let gemini = convert::response(
-        c(CHAT, "thinking"),
+        c(CHAT, "deepseek"),
         c(Gemini, "standard"),
         &chat_resp,
         &usage(),
@@ -403,7 +386,7 @@ fn response_reasoning_converts_across_protocols() {
     });
     let back = convert::response(
         c(AnthropicMessages, "standard"),
-        c(CHAT, "thinking"),
+        c(CHAT, "deepseek"),
         &msgs,
         &usage(),
         "m",
@@ -421,7 +404,7 @@ fn converted_stream_renders_usage_in_the_client_dialect() {
 
     let mut conv = convert::StreamConverter::new(
         c(AnthropicMessages, "standard"),
-        c(CHAT, "thinking"),
+        c(CHAT, "deepseek"),
         "client".into(),
         true,
     );
@@ -464,7 +447,7 @@ fn responses_keep_extras_and_read_reasoning_details() {
         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
     });
     let out =
-        convert::response(c(CHAT, "minimax"), c(CHAT, "thinking"), &mm, &usage(), "m").unwrap();
+        convert::response(c(CHAT, "minimax"), c(CHAT, "deepseek"), &mm, &usage(), "m").unwrap();
     assert_eq!(out["choices"][0]["message"]["reasoning_content"], "think");
     assert_eq!(out["search_results"], json!([{"url": "u"}]));
     assert!(out.get("base_resp").is_none());

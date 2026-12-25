@@ -47,3 +47,5 @@ danmo-core = { path = "crates/core" }
 danmo-relay = { path = "crates/relay" }
 danmo-admin-api = { path = "crates/admin-api" }
 danmo-user-api = { path = "crates/user-api" }
+# Protocol + Dialect inventory from danmo-agent. Pin a commit; CI and Docker fetch it.
+model-client = { git = "https://github.com/danmo-ai/danmo-agent", rev = "15eda92f06a23dbac5729601b1a310271fb5eabe", default-features = false, features = ["chat"] }

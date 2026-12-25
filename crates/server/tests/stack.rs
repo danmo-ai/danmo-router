@@ -527,7 +527,7 @@ async fn routing_follows_protocol_group_and_convert_mode() {
             "model": "qwen-stack",
             "model_ratio": 1.0,
             "completion_ratio": 1.0,
-            "native_dialects": {"openai_chat": "enable_thinking"}
+            "native_dialects": {"openai_chat": "qwen"}
         }),
     )
     .await;
@@ -539,7 +539,7 @@ async fn routing_follows_protocol_group_and_convert_mode() {
     secret.group = "vip";
     s.channel(secret.json()).await;
     let mut qwen = Chan::openai("qwen", "mock-ok", &base, "qwen-stack");
-    qwen.dialect = "enable_thinking";
+    qwen.dialect = "qwen";
     qwen.relay_mode = "convert";
     s.channel(qwen.json()).await;
 

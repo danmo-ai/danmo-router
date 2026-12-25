@@ -10,6 +10,9 @@ ARG RUST_VERSION=1.89
 ARG NODE_VERSION=22
 
 FROM rust:${RUST_VERSION}-bookworm AS rust-builder
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

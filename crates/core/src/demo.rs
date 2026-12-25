@@ -107,13 +107,13 @@ async fn seed_prices(pool: &DbPool) -> AppResult<()> {
             "deepseek-chat",
             0.27,
             1.5,
-            r#"{"openai_chat":"thinking","anthropic_messages":"standard"}"#,
+            r#"{"openai_chat":"deepseek","anthropic_messages":"standard"}"#,
         ),
         price(
             "qwen-plus",
             0.8,
             3.0,
-            r#"{"openai_chat":"enable_thinking","openai_responses":"thinking"}"#,
+            r#"{"openai_chat":"qwen","openai_responses":"qwen"}"#,
         ),
         price("claude-sonnet-4-5", 3.0, 5.0, "{}"),
         price("gemini-2.5-flash", 0.15, 2.5, "{}"),
@@ -188,7 +188,7 @@ async fn seed_channels(pool: &DbPool, enc_key: &[u8; 32]) -> AppResult<SeedChann
         "passthrough",
         "openai_chat",
         "bearer",
-        "thinking",
+        "deepseek",
         vec![
             ChannelModelInput::new("deepseek-chat"),
             ChannelModelInput::new("deepseek-reasoner"),
@@ -209,10 +209,10 @@ async fn seed_channels(pool: &DbPool, enc_key: &[u8; 32]) -> AppResult<SeedChann
         "convert",
         "openai_chat",
         "bearer",
-        "enable_thinking",
+        "qwen",
         vec![
             ChannelModelInput::new("qwen-plus"),
-            ChannelModelInput::with("qwen3-max", "qwen3-max-2025", "enable_thinking"),
+            ChannelModelInput::with("qwen3-max", "qwen3-max-2025", "qwen"),
         ],
     )
     .await?;

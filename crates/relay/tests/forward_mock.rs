@@ -153,7 +153,7 @@ async fn requested_stream_usage_is_forwarded_untouched() {
 async fn usage_is_rewritten_into_model_native_field_set() {
     let h = Harness::new().await;
     let mut price = ModelPriceInput::new("deepseek-chat", 1.0, 1.0);
-    price.native_dialects = r#"{"openai_chat":"thinking"}"#.into();
+    price.native_dialects = r#"{"openai_chat":"deepseek"}"#.into();
     billing::upsert_model_price(&h.pool, &price).await.unwrap();
 
     Mock::given(method("POST"))

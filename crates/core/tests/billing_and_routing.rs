@@ -227,19 +227,19 @@ async fn migrations_are_idempotent_and_prices_validate() {
 
     let mut input = billing::ModelPriceInput::new("deepseek-chat", 0.5, 2.0);
     input.cache_read_ratio = 0.1;
-    input.native_dialects = r#"{"openai_chat":"thinking","anthropic_messages":"standard"}"#.into();
+    input.native_dialects = r#"{"openai_chat":"deepseek","anthropic_messages":"standard"}"#.into();
     input.periods = r#"[{"start":"16:30","end":"00:30","multiplier":0.5}]"#.into();
     let saved = billing::upsert_model_price(&pool, &input).await.unwrap();
     assert_eq!(
         saved.native_dialects,
-        r#"{"anthropic_messages":"standard","openai_chat":"thinking"}"#
+        r#"{"anthropic_messages":"standard","openai_chat":"deepseek"}"#
     );
     assert_eq!(saved.cache_read_ratio, 0.1);
 
     for bad in [
         r#"{"openai_chat":"nope"}"#,
         r#"{"openai_chat":"opaque"}"#,
-        r#"{"gemini":"thinking"}"#,
+        r#"{"gemini":"deepseek"}"#,
         r#"{"carrier_pigeon":"standard"}"#,
         "[]",
     ] {
@@ -324,7 +324,7 @@ async fn channel_rows_carry_upstream_model_and_dialect() {
     };
     for input in [
         bad(
-            vec![channel::ChannelModelInput::with("m", "", "effort")],
+            vec![channel::ChannelModelInput::with("m", "", "nope")],
             "standard",
         ),
         bad(
@@ -377,7 +377,7 @@ async fn channel_rows_carry_upstream_model_and_dialect() {
 #[tokio::test]
 async fn opaque_rows_only_serve_their_own_protocol() {
     let (pool, config, _dir) = setup().await;
-    for (name, dialect, priority) in [("router", "opaque", 2), ("vendor", "thinking", 1)] {
+    for (name, dialect, priority) in [("router", "opaque", 2), ("vendor", "deepseek", 1)] {
         channel::create_channel(
             &pool,
             &config.encryption_key,
@@ -490,7 +490,8 @@ async fn migration_003_moves_models_into_rows() {
         routing::select_channels(&pool, "default", "deepseek-chat", Protocol::OpenaiChat, &[])
             .await
             .unwrap();
-    assert_eq!(routed[0].dialect().id(), "openai_chat/thinking");
+    // Migration 003 still writes the historical name; unknown stored names resolve to standard.
+    assert_eq!(routed[0].dialect().id(), "openai_chat/standard");
 
     drop(pool);
     let pool = connect(&config).await.unwrap();

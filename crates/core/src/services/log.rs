@@ -1,8 +1,6 @@
 use crate::db::{self, DbPool};
 use crate::error::{AppError, AppResult};
-use crate::models::{
-    LogEntry, OverviewStats, UsageBucket, UsageByModel, UsageDay, UsageReport,
-};
+use crate::models::{LogEntry, OverviewStats, UsageBucket, UsageByModel, UsageDay, UsageReport};
 use crate::usage::Usage;
 use chrono::{Duration, NaiveDate, Utc};
 use sqlx::QueryBuilder;
@@ -10,6 +8,8 @@ use tracing::{info, warn};
 
 const MAX_USAGE_SPAN_DAYS: i64 = 365;
 const ARCHIVE_BATCH_SIZE: i64 = 2000;
+
+type UsageDayRow = (String, i64, i64, i64, i64, i64, i64, i64, i64);
 const DAY_EXPR: &str = "SUBSTR(created_at, 1, 10)";
 
 /// Column widths of `logs.error` / `logs.raw_usage` in the MySQL schema.
@@ -108,19 +108,34 @@ impl NewLog {
 impl LogFilter {
     fn push_predicates<'a>(&'a self, qb: &mut QueryBuilder<'a, sqlx::Any>, table: &str) {
         if let Some(uid) = self.user_id {
-            qb.push(" AND ").push(table).push(".user_id = ").push_bind(uid);
+            qb.push(" AND ")
+                .push(table)
+                .push(".user_id = ")
+                .push_bind(uid);
         }
         if let Some(tid) = self.token_id {
-            qb.push(" AND ").push(table).push(".token_id = ").push_bind(tid);
+            qb.push(" AND ")
+                .push(table)
+                .push(".token_id = ")
+                .push_bind(tid);
         }
         if let Some(cid) = self.channel_id {
-            qb.push(" AND ").push(table).push(".channel_id = ").push_bind(cid);
+            qb.push(" AND ")
+                .push(table)
+                .push(".channel_id = ")
+                .push_bind(cid);
         }
         if let Some(model) = nonempty(&self.model) {
-            qb.push(" AND ").push(table).push(".model = ").push_bind(model);
+            qb.push(" AND ")
+                .push(table)
+                .push(".model = ")
+                .push_bind(model);
         }
         if let Some(status) = nonempty(&self.status) {
-            qb.push(" AND ").push(table).push(".status = ").push_bind(status);
+            qb.push(" AND ")
+                .push(table)
+                .push(".status = ")
+                .push_bind(status);
         }
         if let Some(ref start) = self.start {
             if table == "logs" {
@@ -129,7 +144,10 @@ impl LogFilter {
                     .push(".created_at >= ")
                     .push_bind(format!("{start} 00:00:00"));
             } else {
-                qb.push(" AND ").push(table).push(".day >= ").push_bind(start.clone());
+                qb.push(" AND ")
+                    .push(table)
+                    .push(".day >= ")
+                    .push_bind(start.clone());
             }
         }
         if let Some(ref end) = self.end {
@@ -139,7 +157,10 @@ impl LogFilter {
                     .push(".created_at <= ")
                     .push_bind(format!("{end} 23:59:59"));
             } else {
-                qb.push(" AND ").push(table).push(".day <= ").push_bind(end.clone());
+                qb.push(" AND ")
+                    .push(table)
+                    .push(".day <= ")
+                    .push_bind(end.clone());
             }
         }
     }
@@ -293,7 +314,9 @@ pub fn normalize_range(
         None => end - Duration::days(6),
     };
     if start > end {
-        return Err(AppError::BadRequest("start must be on or before end".into()));
+        return Err(AppError::BadRequest(
+            "start must be on or before end".into(),
+        ));
     }
     let mut start = start;
     if (end - start).num_days() > MAX_USAGE_SPAN_DAYS - 1 {
@@ -379,8 +402,7 @@ async fn query_daily_by_day(
     );
     filter.push_predicates(&mut qb, "log_daily");
     qb.push(" GROUP BY day ORDER BY day");
-    let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64, i64)> =
-        qb.build_query_as().fetch_all(pool).await?;
+    let rows: Vec<UsageDayRow> = qb.build_query_as().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .map(
@@ -434,8 +456,7 @@ async fn query_hot_by_day(
     ));
     filter.push_predicates(&mut qb, "logs");
     qb.push(format!(" GROUP BY {DAY_EXPR} ORDER BY day"));
-    let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64, i64)> =
-        qb.build_query_as().fetch_all(pool).await?;
+    let rows: Vec<UsageDayRow> = qb.build_query_as().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .map(
@@ -509,7 +530,11 @@ async fn query_by_model(pool: &DbPool, filter: &LogFilter) -> AppResult<Vec<Usag
     }
 
     let mut rows: Vec<UsageByModel> = by_model.into_values().collect();
-    rows.sort_by(|a, b| b.quota.cmp(&a.quota).then_with(|| b.requests.cmp(&a.requests)));
+    rows.sort_by(|a, b| {
+        b.quota
+            .cmp(&a.quota)
+            .then_with(|| b.requests.cmp(&a.requests))
+    });
     rows.truncate(8);
     Ok(rows)
 }
@@ -573,7 +598,11 @@ pub async fn archive_expired_logs(pool: &DbPool, retention_days: i64) -> AppResu
         }
     }
     if total > 0 {
-        info!(retention_days, archived = total, "archived expired request logs");
+        info!(
+            retention_days,
+            archived = total,
+            "archived expired request logs"
+        );
     }
     Ok(total)
 }
