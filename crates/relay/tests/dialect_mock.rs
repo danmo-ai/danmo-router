@@ -32,7 +32,7 @@ fn sent(req: &wiremock::Request) -> Value {
 #[tokio::test]
 async fn qianfan_rows_get_their_own_dialects() {
     let h = Harness::new().await;
-    native(&h, "deepseek-v4-flash", json!({"openai_chat": "thinking"})).await;
+    native(&h, "deepseek-v4-flash", json!({"openai_chat": "deepseek"})).await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
         .respond_with(chat_reply(json!({"prompt_tokens": 100, "completion_tokens": 10,
@@ -79,7 +79,8 @@ async fn qianfan_rows_get_their_own_dialects() {
 
     let up = sent(&reqs[1]);
     assert_eq!(up["enable_thinking"], true);
-    assert_eq!(up["thinking_budget"], 2048);
+    assert_eq!(up["thinking_strategy"], "enabled");
+    assert!(up.get("thinking_budget").is_none());
     assert!(up.get("thinking").is_none());
     assert!(up.get("reasoning_effort").is_none());
 }
@@ -87,7 +88,7 @@ async fn qianfan_rows_get_their_own_dialects() {
 #[tokio::test]
 async fn same_model_on_another_vendor_uses_that_vendors_spec() {
     let h = Harness::new().await;
-    native(&h, "deepseek-v4-flash", json!({"openai_chat": "thinking"})).await;
+    native(&h, "deepseek-v4-flash", json!({"openai_chat": "deepseek"})).await;
     Mock::given(method("POST"))
         .respond_with(chat_reply(
             json!({"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}),
@@ -96,7 +97,7 @@ async fn same_model_on_another_vendor_uses_that_vendors_spec() {
         .await;
     h.channel(ChannelInput {
         name: "bailian".into(),
-        default_dialect: "enable_thinking".into(),
+        default_dialect: "qwen".into(),
         models: ChannelModelInput::list("deepseek-v4-flash"),
         ..Default::default()
     })
@@ -116,7 +117,7 @@ async fn matching_dialects_pass_bytes_through_on_each_protocol() {
     native(
         &h,
         "deepseek-v4-flash",
-        json!({"openai_chat": "thinking", "anthropic_messages": "standard"}),
+        json!({"openai_chat": "deepseek", "anthropic_messages": "standard"}),
     )
     .await;
     Mock::given(method("POST"))
@@ -137,7 +138,7 @@ async fn matching_dialects_pass_bytes_through_on_each_protocol() {
         .mount(&h.mock)
         .await;
     for (name, protocol, auth, dialect) in [
-        ("ds-chat", "openai_chat", "bearer", "thinking"),
+        ("ds-chat", "openai_chat", "bearer", "deepseek"),
         ("ds-messages", "anthropic_messages", "x_api_key", "standard"),
     ] {
         h.channel(ChannelInput {
@@ -168,7 +169,7 @@ async fn matching_dialects_pass_bytes_through_on_each_protocol() {
 #[tokio::test]
 async fn opaque_rows_pass_through_and_bill_by_field_features() {
     let h = Harness::new().await;
-    native(&h, "deepseek-v4-flash", json!({"openai_chat": "thinking"})).await;
+    native(&h, "deepseek-v4-flash", json!({"openai_chat": "deepseek"})).await;
     let upstream = r#"{"id":"x","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110,"prompt_cache_hit_tokens":64,"prompt_cache_miss_tokens":36}}"#;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(upstream, "application/json"))

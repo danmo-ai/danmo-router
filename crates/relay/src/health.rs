@@ -46,7 +46,7 @@ impl Entry {
     }
 
     fn admits(&self, now: Instant) -> bool {
-        !self.open_until.is_some_and(|t| t > now) && !self.probe_until.is_some_and(|t| t > now)
+        self.open_until.is_none_or(|t| t <= now) && self.probe_until.is_none_or(|t| t <= now)
     }
 
     fn half_open(&self, now: Instant) -> bool {

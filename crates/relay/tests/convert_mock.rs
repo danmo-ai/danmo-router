@@ -135,7 +135,7 @@ data: {"type":"message_stop"}"#,
 async fn converted_usage_uses_model_native_field_set() {
     let h = Harness::new().await;
     let mut price = ModelPriceInput::new("deepseek-chat", 1.0, 1.0);
-    price.native_dialects = r#"{"openai_chat":"thinking"}"#.into();
+    price.native_dialects = r#"{"openai_chat":"deepseek"}"#.into();
     billing::upsert_model_price(&h.pool, &price).await.unwrap();
 
     Mock::given(method("POST"))
@@ -273,7 +273,7 @@ fn sent(h_reqs: &[wiremock::Request]) -> Value {
 async fn chat_thinking_client_converts_onto_anthropic() {
     let h = Harness::new().await;
     let mut price = ModelPriceInput::new("deepseek-chat", 1.0, 1.0);
-    price.native_dialects = r#"{"openai_chat":"thinking"}"#.into();
+    price.native_dialects = r#"{"openai_chat":"deepseek"}"#.into();
     billing::upsert_model_price(&h.pool, &price).await.unwrap();
 
     Mock::given(method("POST"))
@@ -316,7 +316,7 @@ async fn chat_thinking_client_converts_onto_anthropic() {
 }
 
 #[tokio::test]
-async fn responses_reasoning_converts_onto_responses_thinking() {
+async fn responses_reasoning_converts_onto_responses_qwen() {
     let h = Harness::new().await;
     Mock::given(method("POST"))
         .and(path("/v1/responses"))
@@ -330,7 +330,7 @@ async fn responses_reasoning_converts_onto_responses_thinking() {
         .await;
     h.channel(ChannelInput {
         upstream_protocol: "openai_responses".into(),
-        default_dialect: "thinking".into(),
+        default_dialect: "qwen".into(),
         ..convert_channel("qwen-plus", "openai_responses")
     })
     .await;
@@ -343,16 +343,16 @@ async fn responses_reasoning_converts_onto_responses_thinking() {
     assert_eq!(v["usage"]["input_tokens"], 8);
 
     let up = sent(&h.upstream_requests().await);
-    assert_eq!(up["thinking"], json!({"type": "enabled"}));
     assert_eq!(up["reasoning"]["effort"], "high");
+    assert!(up.get("thinking").is_none());
     assert_eq!(up["input"][0]["content"][0]["text"], "hi");
 
     let off = r#"{"model":"qwen-plus","input":"hi","reasoning":{"effort":"none"}}"#;
     let (status, _, _) = h.call("/v1/responses", &h.bearer(), off).await;
     assert_eq!(status, 200);
     let up = serde_json::from_slice::<Value>(&h.upstream_requests().await[1].body).unwrap();
-    assert_eq!(up["thinking"], json!({"type": "disabled"}));
-    assert!(up.get("reasoning").is_none());
+    assert_eq!(up["reasoning"]["effort"], "none");
+    assert!(up.get("thinking").is_none());
 }
 
 #[tokio::test]
@@ -401,7 +401,7 @@ async fn gemini_thinking_converts_onto_qianfan_chat() {
 }
 
 #[tokio::test]
-async fn messages_client_converts_onto_minimax_effort() {
+async fn messages_client_converts_onto_minimax() {
     let h = Harness::new().await;
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
@@ -413,7 +413,7 @@ async fn messages_client_converts_onto_minimax_effort() {
         .mount(&h.mock)
         .await;
     h.channel(ChannelInput {
-        default_dialect: "effort".into(),
+        default_dialect: "minimax".into(),
         ..convert_channel("MiniMax-M2", "anthropic_messages")
     })
     .await;

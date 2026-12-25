@@ -10,6 +10,8 @@ use tracing::{info, warn};
 
 const MAX_USAGE_SPAN_DAYS: i64 = 365;
 const ARCHIVE_BATCH_SIZE: i64 = 2000;
+
+type UsageDayRow = (String, i64, i64, i64, i64, i64, i64, i64, i64);
 const DAY_EXPR: &str = "SUBSTR(created_at, 1, 10)";
 
 /// Column widths of `logs.error` / `logs.raw_usage` in the MySQL schema.
@@ -379,8 +381,7 @@ async fn query_daily_by_day(
     );
     filter.push_predicates(&mut qb, "log_daily");
     qb.push(" GROUP BY day ORDER BY day");
-    let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64, i64)> =
-        qb.build_query_as().fetch_all(pool).await?;
+    let rows: Vec<UsageDayRow> = qb.build_query_as().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .map(
@@ -434,8 +435,7 @@ async fn query_hot_by_day(
     ));
     filter.push_predicates(&mut qb, "logs");
     qb.push(format!(" GROUP BY {DAY_EXPR} ORDER BY day"));
-    let rows: Vec<(String, i64, i64, i64, i64, i64, i64, i64, i64)> =
-        qb.build_query_as().fetch_all(pool).await?;
+    let rows: Vec<UsageDayRow> = qb.build_query_as().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .map(

@@ -43,22 +43,24 @@ User UI  ──────► danmo-user
 
 ## 方言
 
-方言是一份厂商规范的完整实现，复用所属协议的基础编解码，只覆盖本规范自己的字段。注册表在 `danmo-core::dialect`，编解码在 `danmo-relay::dialect`。
+方言是一份厂商规范的完整实现，复用所属协议的基础编解码，只覆盖本规范自己的字段。对话方言名与 `model-client` 的 builtin 清单一致；`opaque` 与 Embeddings 由本仓库补上。注册表在 `danmo-core::dialect`，编解码在 `danmo-relay::dialect`，按 `DialectSpec` 读写字段。
 
 | 方言 | 规范 |
 |------|------|
 | `openai_chat/standard`、`openai_chat/opaque` | OpenAI Chat |
-| `openai_chat/thinking` | DeepSeek、方舟、智谱：`thinking.type` + `reasoning_effort` |
-| `openai_chat/enable_thinking` | 百炼：`enable_thinking` + `thinking_budget` |
-| `openai_chat/kimi` | Kimi：`thinking.type` + `reasoning_effort` |
+| `openai_chat/deepseek` | DeepSeek：`thinking.type` + `reasoning_effort` |
+| `openai_chat/qwen` | 百炼：`enable_thinking` + `thinking_budget` |
+| `openai_chat/kimi`、`kimi_code`、`kimi_k3` | Kimi：`thinking.type` / effort；K3 关闭映射为 `low` |
+| `openai_chat/glm` | 智谱：`thinking.type` + `reasoning_effort` + `clear_thinking` |
 | `openai_chat/qianfan` | 千帆上的 DeepSeek、GLM、Kimi：`thinking.type` + `thinking_budget` |
 | `openai_chat/qianfan_ernie` | 千帆上的文心、Qwen3：`enable_thinking` + `thinking_strategy` |
 | `openai_chat/hunyuan` | 混元：`enable_enhancement`、`search_info`、`citation`，无思考开关 |
 | `openai_chat/minimax` | MiniMax：`thinking` 为 `adaptive` 或 `disabled`，`reasoning_split`，`base_resp` 软错误 |
+| `openai_chat/grok` | Grok：`reasoning_effort`，关闭映射为 `low` |
 | `openai_responses/standard`、`openai_responses/opaque` | OpenAI Responses |
-| `openai_responses/thinking` | 百炼、方舟：`thinking.type` + `reasoning.effort`；关闭时去掉 `reasoning` |
+| `openai_responses/qwen` | 百炼 Responses：`reasoning` 与 `reasoning_content` |
 | `anthropic_messages/standard`、`anthropic_messages/opaque` | Anthropic Messages |
-| `anthropic_messages/effort` | MiniMax Anthropic：`output_config.effort`，无预算时用 adaptive thinking |
+| `anthropic_messages/minimax` | MiniMax Anthropic：`output_config.effort`，无预算时用 adaptive thinking |
 | `gemini/standard` | Gemini `thinkingConfig` |
 | `embeddings/standard` | OpenAI Embeddings |
 
