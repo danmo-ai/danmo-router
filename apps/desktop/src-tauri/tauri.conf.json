@@ -21,6 +21,10 @@
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.png"
-    ]
+    ],
+    "resources": {
+      "../../admin/dist": "portals/admin",
+      "../../user/dist": "portals/user"
+    }
   }
 }

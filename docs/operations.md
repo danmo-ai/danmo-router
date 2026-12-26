@@ -27,6 +27,8 @@
 
 Portal 静态资源：开发时 `apps/admin`（5173）、`apps/user`（5174）；生产打进 **`danmo-edge`**，由 Compose Nginx 同域托管（不走 OSS/CDN）。
 
+桌面应用（`apps/desktop`）面向个人或小团队本机使用：同一进程提供 Relay 与两套 Portal。生产发布继续使用拆分 Compose 部署（`install.sh` / `upgrade.sh`）。
+
 ```text
 Client ──► LB ──► danmo-relay × N ──► upstream LLM
 Admin UI ──────► danmo-admin
@@ -62,6 +64,8 @@ make compose-up        # 或 ./deploy/scripts/install.sh
 **Release：** 推送 `v*` tag → [`.github/workflows/release.yml`](../.github/workflows/release.yml) 向 **GHCR** 推送四镜像（见 [`deploy/RELEASE-LAYOUT.md`](../deploy/RELEASE-LAYOUT.md)）。**不再**发布平台二进制 tar 或 portals tar。
 
 开发 / 单测仍用 `make check`、`make run-*`（cargo），不必打 Release 包。
+
+**本机桌面（个人 / 小团队）：** `make desktop` 构建带 `VITE_BASE=/admin/`、`/user/` 的 Portal 并执行 Tauri 打包。默认地址 `http://127.0.0.1:3000`（管理端 `/admin/`，用户端 `/user/`，Relay `/v1`）。数据目录：macOS `~/Library/Application Support/Danmo Router/`，Linux `~/.local/share/Danmo Router/`，Windows `%APPDATA%\Danmo Router\`。生产发布仍走上方 Compose / GHCR 路径。详见 [README — 本机桌面应用](../README.md#本机桌面应用)。
 
 **质量门禁（与 CI 一致）：**
 
@@ -381,6 +385,7 @@ make compose-up       # 整栈 Compose（需 Docker）
 make run-relay        # 开发：cargo relay :3000
 make run-admin        # 开发：API :3001 + Portal :5173
 make run-user         # 开发：API :3002 + Portal :5174
+make desktop          # 本机桌面应用（个人 / 小团队）
 ```
 
 ---
