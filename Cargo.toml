@@ -6,6 +6,7 @@ members = [
     "crates/admin-api",
     "crates/user-api",
     "crates/server",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
