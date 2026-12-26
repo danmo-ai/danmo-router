@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Danmo Router</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <section id="setup" class="setup hidden">
+      <form id="setup-form" class="card">
+        <h1>设置管理员密码</h1>
+        <p>首次启动需要设置管理端密码。请勿使用默认密码。</p>
+        <label>
+          管理员
+          <input value="admin" disabled />
+        </label>
+        <label>
+          密码
+          <input id="password" type="password" autocomplete="new-password" minlength="6" required />
+        </label>
+        <label>
+          确认密码
+          <input id="confirm" type="password" autocomplete="new-password" minlength="6" required />
+        </label>
+        <p id="setup-error" class="error" hidden></p>
+        <button type="submit">开始使用</button>
+      </form>
+    </section>
+
+    <header id="bar" class="bar hidden">
+      <strong class="brand">Danmo Router</strong>
+      <nav class="switch" aria-label="Portal">
+        <button type="button" id="btn-admin" class="active">管理端</button>
+        <button type="button" id="btn-user">用户端</button>
+      </nav>
+      <label class="lan">
+        <input type="checkbox" id="lan" />
+        局域网
+      </label>
+      <code id="relay" class="relay"></code>
+    </header>
+
+    <script src="shell.js"></script>
+  </body>
+</html>

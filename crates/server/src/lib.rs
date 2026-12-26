@@ -134,16 +134,37 @@ pub fn build_cors(origins: &[String]) -> CorsLayer {
         .allow_credentials(true)
 }
 
-pub async fn serve(service: &str, config: &Config, app: Router) -> Result<()> {
+/// Attach `/healthz`, request tracing, and CORS. Shared by split binaries and the desktop shell.
+pub fn with_http_stack(config: &Config, app: Router) -> Router {
     let cors = build_cors(&config.cors_origins);
-    let app = app
-        .route("/healthz", axum::routing::get(|| async { "ok" }))
+    app.route("/healthz", axum::routing::get(|| async { "ok" }))
         .layer(TraceLayer::new_for_http())
-        .layer(cors);
+        .layer(cors)
+}
 
+pub async fn serve(service: &str, config: &Config, app: Router) -> Result<()> {
+    let app = with_http_stack(config, app);
     let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     info!("{service} listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
+    Ok(())
+}
+
+/// Serve on an already-bound listener until `shutdown` completes.
+pub async fn serve_with_shutdown<F>(
+    service: &str,
+    listener: tokio::net::TcpListener,
+    app: Router,
+    shutdown: F,
+) -> Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let addr = listener.local_addr()?;
+    info!("{service} listening on http://{addr}");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
     Ok(())
 }
