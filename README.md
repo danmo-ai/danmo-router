@@ -106,11 +106,13 @@ make run-user          # http://localhost:5174 → :3002
 
 要在界面里看到渠道、用户和调用记录，把 `.env` 里的 `SEED_DEMO` 设为 `1` 后再启动。详见下一节。
 
-一体进程（调试用）：
+一体进程（调试用，默认只听 `127.0.0.1:3000`）：
 
 ```bash
+make portals-build
 make run-all-in-one
-# Portal 需改代理：VITE_API_PROXY=http://127.0.0.1:3000 npm run dev
+# 管理端 http://127.0.0.1:3000/admin/  用户端 http://127.0.0.1:3000/user/
+# 未构建 Portal 时仍可用 Vite：VITE_API_PROXY=http://127.0.0.1:3000 npm run dev
 ```
 
 ## 模拟数据

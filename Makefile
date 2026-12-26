@@ -62,8 +62,12 @@ run-admin: ## Admin API :3001 + Portal :5173
 run-user: ## User API :3002 + Portal :5174
 	$(MAKE) -j2 run-user-api portals-dev-user
 
-run-all-in-one: ## Monolith (local only)
-	PORT=$(RELAY_PORT) $(CARGO) run -p danmo-server --bin danmo-router
+run-all-in-one: ## Combined HTTP :3000 (API + built Portals; bind 127.0.0.1)
+	HOST=$${HOST:-127.0.0.1} \
+	PORT=$(RELAY_PORT) \
+	ADMIN_STATIC_DIR=$${ADMIN_STATIC_DIR:-$(CURDIR)/apps/admin/dist} \
+	USER_STATIC_DIR=$${USER_STATIC_DIR:-$(CURDIR)/apps/user/dist} \
+	$(CARGO) run -p danmo-server --bin danmo-router
 
 ## Portals
 portals-install: ## npm ci (admin + user)
