@@ -109,10 +109,10 @@ async fn login(
 }
 
 async fn logout(State(state): State<UserState>, jar: CookieJar) -> ApiResult<impl IntoResponse> {
-    if let Some(c) = jar.get("danmo_session") {
+    if let Some(c) = jar.get("danmo_user_session") {
         let _ = session::delete_session(&state.pool, c.value()).await;
     }
-    let cookie = Cookie::build(("danmo_session", ""))
+    let cookie = Cookie::build(("danmo_user_session", ""))
         .path("/")
         .http_only(true)
         .max_age(Duration::seconds(0))
@@ -377,7 +377,7 @@ fn with_session_cookie(
     session_id: &str,
     body: Value,
 ) -> (StatusCode, HeaderMap, Json<Value>) {
-    let cookie = Cookie::build(("danmo_session", session_id.to_string()))
+    let cookie = Cookie::build(("danmo_user_session", session_id.to_string()))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)

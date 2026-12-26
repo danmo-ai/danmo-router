@@ -62,13 +62,13 @@ async fn boot() -> (Router, TempDir) {
     (app, dir)
 }
 
-fn session_cookie(headers: &HeaderMap) -> String {
+fn session_cookie(headers: &HeaderMap, name: &str) -> String {
     let raw = headers
         .get("set-cookie")
         .and_then(|v| v.to_str().ok())
         .expect("login sets a cookie");
     let pair = raw.split(';').next().unwrap();
-    assert!(pair.starts_with("danmo_session="), "{raw}");
+    assert!(pair.starts_with(&format!("{name}=")), "{raw}");
     pair.to_string()
 }
 
@@ -118,7 +118,7 @@ impl Stack {
         )
         .await;
         assert_eq!(status, 200);
-        let admin_cookie = session_cookie(&headers);
+        let admin_cookie = session_cookie(&headers, "danmo_admin_session");
         let (status, _, created) = call(
             &app,
             "POST",
@@ -144,7 +144,7 @@ impl Stack {
         )
         .await;
         assert_eq!(status, 200);
-        let user_cookie = session_cookie(&headers);
+        let user_cookie = session_cookie(&headers, "danmo_user_session");
         let (status, _, token) = call(
             &app,
             "POST",
@@ -658,4 +658,73 @@ async fn failover_uses_the_backup_and_keeps_a_rate_limited_channel_out() {
         after.last().unwrap().headers.get("authorization").unwrap(),
         "Bearer mock-ok"
     );
+}
+
+#[tokio::test]
+async fn admin_and_user_sessions_use_distinct_cookies() {
+    let s = Stack::open("default").await;
+    assert!(
+        s.admin_cookie.starts_with("danmo_admin_session="),
+        "{}",
+        s.admin_cookie
+    );
+    assert!(
+        s.user_cookie.starts_with("danmo_user_session="),
+        "{}",
+        s.user_cookie
+    );
+
+    let both = format!("{}; {}", s.admin_cookie, s.user_cookie);
+    let (status, _, admin_me) = call(&s.app, "GET", "/api/admin/me", Some(&both), None, None).await;
+    assert_eq!(status, 200, "{admin_me}");
+    let (status, _, user_me) = call(&s.app, "GET", "/api/user/me", Some(&both), None, None).await;
+    assert_eq!(status, 200, "{user_me}");
+
+    let (status, _, _) = call(
+        &s.app,
+        "GET",
+        "/api/user/me",
+        Some(&s.admin_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 401);
+    let (status, _, _) = call(
+        &s.app,
+        "GET",
+        "/api/admin/me",
+        Some(&s.user_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 401);
+
+    let (status, headers, logout) =
+        call(&s.app, "POST", "/api/user/logout", Some(&both), None, None).await;
+    assert_eq!(status, 200, "{logout}");
+    let cleared = session_cookie(&headers, "danmo_user_session");
+    assert_eq!(cleared, "danmo_user_session=");
+
+    let (status, _, admin_me) = call(
+        &s.app,
+        "GET",
+        "/api/admin/me",
+        Some(&s.admin_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{admin_me}");
+    let (status, _, _) = call(
+        &s.app,
+        "GET",
+        "/api/user/me",
+        Some(&s.user_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, 401);
 }

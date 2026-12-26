@@ -87,7 +87,7 @@ async fn login(
     }
     let sess =
         session::create_session(&state.pool, user.id, state.config.session_ttl_hours).await?;
-    let cookie = Cookie::build(("danmo_session", sess.id))
+    let cookie = Cookie::build(("danmo_admin_session", sess.id))
         .path("/")
         .http_only(true)
         .same_site(SameSite::Lax)
@@ -107,10 +107,10 @@ async fn logout(
     State(state): State<AdminState>,
     jar: axum_extra::extract::CookieJar,
 ) -> ApiResult<impl IntoResponse> {
-    if let Some(c) = jar.get("danmo_session") {
+    if let Some(c) = jar.get("danmo_admin_session") {
         let _ = session::delete_session(&state.pool, c.value()).await;
     }
-    let cookie = Cookie::build(("danmo_session", ""))
+    let cookie = Cookie::build(("danmo_admin_session", ""))
         .path("/")
         .http_only(true)
         .max_age(Duration::seconds(0))

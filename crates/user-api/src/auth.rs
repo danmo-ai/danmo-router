@@ -17,7 +17,7 @@ impl FromRequestParts<UserState> for AuthUser {
     ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
         let session_id = jar
-            .get("danmo_session")
+            .get("danmo_user_session")
             .map(|c| c.value().to_string())
             .ok_or_else(|| ApiError(AppError::Unauthorized("not logged in".into())))?;
 
