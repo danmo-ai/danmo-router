@@ -10,6 +10,8 @@ const root = dirname(fileURLToPath(import.meta.url))
 const apiProxy = process.env.VITE_API_PROXY || 'http://127.0.0.1:3001'
 
 export default defineConfig({
+  // Desktop all-in-one builds set VITE_BASE=/admin/. Docker / Vite dev keep /.
+  base: process.env.VITE_BASE || '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
