@@ -14,8 +14,8 @@ USER_PORT ?= 3002
 
 .PHONY: help check fmt fmt-check clippy test test-stack build release \
 	run-relay run-admin run-user run-admin-api run-user-api run-all-in-one \
-	portals-install portals-build portals-dev-admin portals-dev-user \
-	docker-build compose-up compose-down compose-config clean
+	portals-install portals-build portals-build-desktop portals-dev-admin portals-dev-user \
+	desktop docker-build compose-up compose-down compose-config clean
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -75,6 +75,13 @@ portals-install: ## npm ci (admin + user)
 
 portals-build: ## Production Portal builds
 	@for p in $(PORTALS); do (cd apps/$$p && $(NPM) ci && $(NPM) run build); done
+
+portals-build-desktop: ## Desktop Portal builds (VITE_BASE=/admin/ and /user/)
+	cd apps/admin && $(NPM) ci && VITE_BASE=/admin/ $(NPM) run build
+	cd apps/user && $(NPM) ci && VITE_BASE=/user/ $(NPM) run build
+
+desktop: portals-build-desktop ## Local desktop app (prefixed Portals + Tauri build)
+	cd apps/desktop/src-tauri && $(CARGO) tauri build
 
 portals-dev-admin: ## Admin Portal only :5173
 	cd apps/admin && $(NPM) run dev

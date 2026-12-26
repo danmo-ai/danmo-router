@@ -25,6 +25,14 @@ User UI  ──────► danmo-user
 
 代码分五层：`danmo-core`（模型、方言注册表、路由、计费、迁移）、`danmo-relay`（协议编解码与转发）、`danmo-admin-api`、`danmo-user-api`、`danmo-server`（二进制）。前端在 `apps/admin` 和 `apps/user`。
 
+## 桌面一体进程
+
+`apps/desktop` 是本机 Tauri 壳：同一进程合并 Relay、管理 API 与用户 API，并托管两套 Portal。管理端静态资源在 `/admin/`，用户端在 `/user/`，`/` 重定向到 `/admin/`。桌面构建分别使用 `VITE_BASE=/admin/` 与 `VITE_BASE=/user/`；生产 Compose 仍把 Portal 打在域名根路径，由 `danmo-edge` 托管。
+
+管理端与用户端会话 Cookie 分别为 `danmo_admin_session` 与 `danmo_user_session`。Cookie 按主机区分、不按端口区分，同一 `127.0.0.1` 上两套 Portal 因此可以同时保持登录。生产拆分部署继续使用这两个名字。
+
+默认绑定 `127.0.0.1`，优先端口 `3000`。数据写在系统应用目录（macOS 为 `~/Library/Application Support/Danmo Router/`），含 SQLite 与首次启动生成的 `ENCRYPTION_KEY`。桌面应用面向个人或小团队本机使用；生产仍用拆分 Compose 部署。本机用法见 [README — 本机桌面应用](../README.md#本机桌面应用)。
+
 ## 协议
 
 入站协议只由路径决定，不看请求内容。

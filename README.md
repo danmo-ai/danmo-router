@@ -90,6 +90,7 @@ make compose-up        # 整栈 Compose（edge 暴露 80/443）
 make run-relay         # 开发：仅转发 :3000
 make run-admin         # 开发：管理 API :3001 + Portal :5173
 make run-user          # 开发：用户 API :3002 + Portal :5174
+make desktop           # 本机桌面应用（Portal + Tauri）
 ```
 
 ## 本地开发
@@ -114,6 +115,30 @@ make run-all-in-one
 # 管理端 http://127.0.0.1:3000/admin/  用户端 http://127.0.0.1:3000/user/
 # 未构建 Portal 时仍可用 Vite：VITE_API_PROXY=http://127.0.0.1:3000 npm run dev
 ```
+
+## 本机桌面应用
+
+桌面应用面向个人或小团队本机使用。生产环境仍用拆分的 Compose 部署。
+
+```bash
+make desktop
+```
+
+`make desktop` 先用 `VITE_BASE=/admin/` 与 `VITE_BASE=/user/` 构建两套 Portal，再执行 Tauri 打包。需要本机已安装 [Tauri 2 前置依赖](https://v2.tauri.app/start/prerequisites/) 与 `cargo install tauri-cli --locked`。
+
+数据目录（含 `danmo.db` 与首次启动生成的 `ENCRYPTION_KEY`；打包后不读仓库 `.env`）：
+
+- macOS：`~/Library/Application Support/Danmo Router/`
+- Linux：`~/.local/share/Danmo Router/`（若设置了 `XDG_DATA_HOME` 则为其下的 `Danmo Router/`）
+- Windows：`%APPDATA%\Danmo Router\`
+
+默认只听本机，优先端口 `3000`（被占用时改用空闲端口）。默认地址：
+
+- 管理端 `http://127.0.0.1:3000/admin/`
+- 用户端 `http://127.0.0.1:3000/user/`
+- Relay `http://127.0.0.1:3000/v1`
+
+首次启动会要求设置管理员密码。
 
 ## 模拟数据
 
