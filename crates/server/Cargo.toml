@@ -36,10 +36,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 axum.workspace = true
 chrono.workspace = true
-danmo-admin-api.workspace = true
 danmo-core.workspace = true
-danmo-relay.workspace = true
-danmo-user-api.workspace = true
 http-body-util = "0.1"
 serde_json.workspace = true
 tempfile = "3"

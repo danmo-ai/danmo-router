@@ -1,13 +1,38 @@
 use anyhow::Result;
 use axum::http::{header, HeaderValue, Method};
+use axum::response::Redirect;
+use axum::routing::get;
 use axum::Router;
-use danmo_core::{connect, Config};
+use danmo_admin_api::AdminState;
+use danmo_core::{connect, Config, DbPool};
+use danmo_relay::RelayState;
+use danmo_user_api::UserState;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
+
+/// Built Portal directories served by the all-in-one HTTP process.
+#[derive(Clone, Debug, Default)]
+pub struct PortalDirs {
+    pub admin: Option<PathBuf>,
+    pub user: Option<PathBuf>,
+}
+
+impl PortalDirs {
+    /// `ADMIN_STATIC_DIR` / `USER_STATIC_DIR` when set; otherwise `apps/{admin,user}/dist`
+    /// if that tree already contains `index.html`.
+    pub fn from_env() -> Self {
+        Self {
+            admin: resolve_portal_dir("ADMIN_STATIC_DIR", "apps/admin/dist"),
+            user: resolve_portal_dir("USER_STATIC_DIR", "apps/user/dist"),
+        }
+    }
+}
 
 pub fn init_tracing() {
     tracing_subscriber::fmt()
@@ -17,10 +42,65 @@ pub fn init_tracing() {
         .init();
 }
 
-pub async fn load_config(default_port: u16) -> Result<(Arc<Config>, danmo_core::DbPool)> {
+pub async fn load_config(default_port: u16) -> Result<(Arc<Config>, DbPool)> {
     let config = Arc::new(Config::from_env_with_default_port(default_port)?);
     let pool = connect(&config).await?;
     Ok((config, pool))
+}
+
+/// All-in-one config: default port 3000, and bind `127.0.0.1` when `HOST` is unset.
+pub async fn load_all_in_one_config() -> Result<(Arc<Config>, DbPool)> {
+    let mut config = Config::from_env_with_default_port(3000)?;
+    if std::env::var_os("HOST").is_none() {
+        config.host = "127.0.0.1".into();
+    }
+    let config = Arc::new(config);
+    let pool = connect(&config).await?;
+    Ok((config, pool))
+}
+
+/// Relay + admin API + user API, plus optional `/admin` and `/user` Portal assets.
+pub fn all_in_one_router(pool: DbPool, config: Arc<Config>, portals: &PortalDirs) -> Router {
+    let mut app = Router::new()
+        .merge(danmo_relay::router(RelayState::new(
+            pool.clone(),
+            config.clone(),
+        )))
+        .merge(danmo_admin_api::router(AdminState::new(
+            pool.clone(),
+            config.clone(),
+        )))
+        .merge(danmo_user_api::router(UserState::new(pool, config)))
+        .route("/", get(|| async { Redirect::temporary("/admin/") }));
+
+    if let Some(dir) = portals.admin.as_deref() {
+        app = mount_portal(app, "/admin", dir);
+    }
+    if let Some(dir) = portals.user.as_deref() {
+        app = mount_portal(app, "/user", dir);
+    }
+    app
+}
+
+fn resolve_portal_dir(env_name: &str, default_rel: &str) -> Option<PathBuf> {
+    match std::env::var_os(env_name) {
+        Some(raw) if !raw.is_empty() => Some(PathBuf::from(raw)),
+        Some(_) => None,
+        None => {
+            let path = PathBuf::from(default_rel);
+            path.join("index.html").is_file().then_some(path)
+        }
+    }
+}
+
+fn mount_portal(app: Router, prefix: &'static str, dir: &Path) -> Router {
+    if !dir.is_dir() {
+        warn!(path = %dir.display(), "portal static directory is missing");
+    } else if !dir.join("index.html").is_file() {
+        warn!(path = %dir.display(), "portal static directory has no index.html");
+    }
+    let spa = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
+    app.nest_service(prefix, spa)
 }
 
 pub fn build_cors(origins: &[String]) -> CorsLayer {

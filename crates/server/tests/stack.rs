@@ -1,18 +1,16 @@
 //! Admin, user, and relay HTTP on one fresh database and one mock upstream.
 //!
-//! Same router merge as the `danmo-router` binary. Each test gets its own file.
+//! Same router as the `danmo-router` binary. Each test gets its own file.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::Router;
 use chrono::{NaiveTime, Timelike, Utc};
-use danmo_admin_api::AdminState;
 use danmo_core::billing::{estimate_pre_consume, PricePeriod, PriceRule, PriceTier};
 use danmo_core::config::Config;
 use danmo_core::db::connect;
 use danmo_core::usage::Usage;
-use danmo_relay::RelayState;
-use danmo_user_api::UserState;
+use danmo_server::{all_in_one_router, PortalDirs};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -49,16 +47,7 @@ async fn boot() -> (Router, TempDir) {
     config.relay_legacy_qps = 1_000;
     let config = Arc::new(config);
     let pool = connect(&config).await.unwrap();
-    let app = Router::new()
-        .merge(danmo_relay::router(RelayState::new(
-            pool.clone(),
-            config.clone(),
-        )))
-        .merge(danmo_admin_api::router(AdminState::new(
-            pool.clone(),
-            config.clone(),
-        )))
-        .merge(danmo_user_api::router(UserState::new(pool, config)));
+    let app = all_in_one_router(pool, config, &PortalDirs::default());
     (app, dir)
 }
 
