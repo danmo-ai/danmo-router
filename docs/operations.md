@@ -279,7 +279,7 @@ GET /healthz
 
 **管理后台调用日志** 可筛 `success` / `billing_failed` / 上游错误。计费顺序（预扣 → 按上游 usage 结算、多退少补 → 失败则全额退预扣）见 [architecture.md — 用量与计费](architecture.md#用量与计费)。`billing_failed` 表示响应中无法解析用量，**不会**按预扣金额入账，系统会退回预扣额度。
 
-**渠道连通性：** 管理 API `POST /api/admin/channels/{id}/test`（界面「测试」）请求上游 `{base_url}/models`，不计费。
+**渠道连通性：** 管理 API `POST /api/admin/channels/{id}/test`（界面「测试」）用该渠道的鉴权方式请求上游 `{base_url}/models`，不计费。`query_key` 会带上 `key`，响应里的 URL 不含密钥。
 
 ### 建议的运维指标（需自行接入）
 
@@ -368,7 +368,7 @@ mysqldump --single-transaction --routines danmo > danmo-$(date +%F).sql
 
 | 任务 | 操作 |
 |------|------|
-| 新增上游渠道 | 管理后台 → 渠道 → 配置 base_url、协议、模型行与真实 Key |
+| 新增上游渠道 | 管理后台 → 渠道 → 配置 base_url、协议、鉴权方式、模型行与真实凭据。OpenAI 用 Bearer，并可填 Organization / Project；Anthropic Key 用 `x-api-key` 或 Bearer，组织级 Key 填 workspace；Gemini Key 用 `x-goog-api-key` 或 `query_key`，服务账号用 `gcp_json`；Azure Key 用 `api_key`，Entra 用 `azure_ad` 或短期 Bearer |
 | 调价 / 分组 | 模型价格、用户 `group_name`、abilities |
 | 兑换码 | 管理后台生成；用户中心兑换 |
 | 禁用渠道 | 管理 API / 界面改渠道 `status`（全实例立即生效，与内存熔断互补） |

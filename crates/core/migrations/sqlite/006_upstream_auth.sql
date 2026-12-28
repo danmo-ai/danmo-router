@@ -1,0 +1,1 @@
+ALTER TABLE channels ADD COLUMN auth_extra TEXT NOT NULL DEFAULT '';

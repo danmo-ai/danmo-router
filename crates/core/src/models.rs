@@ -102,6 +102,9 @@ pub struct Channel {
     pub relay_mode: String,
     pub upstream_protocol: String,
     pub auth_style: String,
+    /// JSON object of vendor auth fields: organization, project, workspace,
+    /// extra headers, identity-token file, federation ids. See `upstream_auth`.
+    pub auth_extra: String,
     pub inject_stream_usage: i64,
     /// Dialect pre-filled on new model rows; forwarding only reads the row.
     pub default_dialect: String,

@@ -1,5 +1,6 @@
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
-use danmo_core::protocol::{AuthStyle, Protocol};
+use danmo_core::protocol::Protocol;
+use danmo_core::upstream_auth::{self, AppliedAuth};
 
 /// Headers that never cross the proxy: hop-by-hop, client credentials, and encodings we would
 /// have to decode to read usage.
@@ -11,6 +12,10 @@ const DROP_REQUEST: &[&str] = &[
     "x-api-key",
     "x-goog-api-key",
     "api-key",
+    "openai-organization",
+    "openai-project",
+    "anthropic-workspace-id",
+    "x-goog-user-project",
     "cookie",
     "connection",
     "keep-alive",
@@ -77,12 +82,7 @@ pub fn url(base_url: &str, protocol: Protocol, upstream_model: &str, stream: boo
     }
 }
 
-pub fn request_headers(
-    client: &HeaderMap,
-    protocol: Protocol,
-    auth: AuthStyle,
-    key: &str,
-) -> HeaderMap {
+pub fn request_headers(client: &HeaderMap, protocol: Protocol, auth: &AppliedAuth) -> HeaderMap {
     let mut out = HeaderMap::new();
     for (name, value) in client {
         if !DROP_REQUEST.contains(&name.as_str()) {
@@ -93,15 +93,19 @@ pub fn request_headers(
     if protocol == Protocol::AnthropicMessages && !out.contains_key("anthropic-version") {
         out.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
     }
-    let (name, value) = match auth {
-        AuthStyle::Bearer => ("authorization", format!("Bearer {key}")),
-        AuthStyle::XApiKey => ("x-api-key", key.to_string()),
-        AuthStyle::XGoogApiKey => ("x-goog-api-key", key.to_string()),
-    };
-    if let Ok(v) = HeaderValue::from_str(&value) {
-        out.insert(HeaderName::from_static(name), v);
+    for (name, value) in auth.headers() {
+        if let (Ok(n), Ok(v)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(&value),
+        ) {
+            out.insert(n, v);
+        }
     }
     out
+}
+
+pub fn request_url(url: &str, auth: &AppliedAuth) -> String {
+    upstream_auth::append_query(url, &auth.query_pairs())
 }
 
 /// Passthrough keeps upstream response headers (request ids, rate-limit info) minus hop-by-hop.
@@ -177,12 +181,13 @@ mod tests {
         client.insert("user-agent", "claude-cli/2.0".parse().unwrap());
         client.insert("anthropic-beta", "tools-2024".parse().unwrap());
         client.insert("connection", "keep-alive".parse().unwrap());
-        let out = request_headers(
-            &client,
-            Protocol::AnthropicMessages,
-            AuthStyle::XApiKey,
-            "sk-up",
-        );
+        let auth = AppliedAuth {
+            style: danmo_core::protocol::AuthStyle::XApiKey,
+            secret: "sk-up".into(),
+            extra: danmo_core::upstream_auth::AuthExtra::default(),
+            gcp_project_fallback: String::new(),
+        };
+        let out = request_headers(&client, Protocol::AnthropicMessages, &auth);
         assert_eq!(out["x-api-key"], "sk-up");
         assert!(out.get("authorization").is_none());
         assert!(out.get("connection").is_none());

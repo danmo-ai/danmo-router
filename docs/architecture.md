@@ -176,7 +176,7 @@ weighted_shuffle_by_priority（同优先级内按 effective_weight 随机）
 
 ```text
 channels
-  base_url, upstream_protocol, relay_mode, auth_style, inject_stream_usage
+  base_url, upstream_protocol, relay_mode, auth_style, auth_extra, inject_stream_usage
   default_dialect   新增模型行时的默认值，不参与转发
   vendor            原厂标识，管理端用来建议原厂方言
         │
@@ -193,7 +193,26 @@ model_prices
   native_dialects   JSON，协议 → 方言
 ```
 
-渠道密钥以 `ENCRYPTION_KEY` 加密后存放。迁移按**数据库引擎**分目录（`crates/core/migrations/sqlite/`、`mysql/`，同号同语义），记在 `schema_migrations`，每个版本只执行一次。`003_channel_models.sql` 把旧的逗号分隔模型列表和 `model_mapping` 拆成行，并把 `native_usage` 改成 `native_dialects`。规则见 [AGENTS.md](../AGENTS.md)。
+渠道密钥以 `ENCRYPTION_KEY` 加密后存放。`auth_style` 决定凭据怎么送到上游，`auth_extra` 是 JSON，放组织、项目、工作区、额外头和换票参数。迁移按**数据库引擎**分目录（`crates/core/migrations/sqlite/`、`mysql/`，同号同语义），记在 `schema_migrations`，每个版本只执行一次。`003_channel_models.sql` 把旧的逗号分隔模型列表和 `model_mapping` 拆成行，并把 `native_usage` 改成 `native_dialects`。规则见 [AGENTS.md](../AGENTS.md)。
+
+### 上游鉴权
+
+对照 OpenAI、Anthropic、Google 官方文档，以及 new-api 的渠道鉴权（Bearer、`x-api-key`、`x-goog-api-key`、Azure `api-key`、Vertex 服务账号 JSON / API Key、组织头、请求头覆盖）。客户端带来的鉴权头不会转给上游。
+
+| `auth_style` | 凭据 | 发到上游 |
+|--------------|------|----------|
+| `bearer` | API Key 或已换好的访问令牌 | `Authorization: Bearer` |
+| `x_api_key` | Anthropic Developer Key | `x-api-key`（官方仍接受的旧写法；访问令牌不能走这个头） |
+| `x_goog_api_key` | Gemini API Key | `x-goog-api-key` |
+| `api_key` | Azure OpenAI 资源密钥 | `api-key` |
+| `query_key` | Gemini / Vertex API Key | URL `?key=` |
+| `gcp_json` | 服务账号 JSON 或 `authorized_user` JSON | 向 Google 换访问令牌后 `Authorization: Bearer`；服务账号的 `project_id` 在未另配时写入 `x-goog-user-project` |
+| `azure_ad` | `tenant_id` / `client_id` / `client_secret` JSON | 客户端凭据换 Entra 令牌后 Bearer |
+| `anthropic_oauth` | `access_token` / `refresh_token` JSON | Bearer；过期则刷新并写回渠道密文 |
+| `openai_wif` | 身份 JWT，或 `auth_extra.identity_token_file` | 向 `https://auth.openai.com/oauth/token` 做 token exchange，再 Bearer |
+| `anthropic_wif` | 身份 JWT，或身份令牌文件 | 向 `https://api.anthropic.com/v1/oauth/token` 做 jwt-bearer 交换，再 Bearer |
+
+`auth_extra` 可选字段：`openai_organization`、`openai_project`、`anthropic_workspace_id`、`gcp_user_project`、`api_version`（写成查询参数 `api-version`）、`extra_headers`、WIF 的 `identity_token_file` / `identity_provider_id` / `service_account_id` / `federation_rule_id` / `organization_id` / `client_id`，以及测试用的 `token_url`。短期令牌按渠道缓存在本进程，到期前 60 秒重换。身份令牌文件每次换票重新读取。
 
 数据访问不用 ORM：业务代码在 `sqlx::Any` 连接池上写两种引擎通用的 SQL，方言差异集中在 `SqlEngine` trait（`crates/core/src/db/`）。trait 提供默认实现，`Sqlite` / `Mysql` 只覆盖不同的部分：取自增 id（`RETURNING id` vs `last_insert_id`）、`INSERT OR IGNORE` vs `INSERT IGNORE`、upsert 语法、写事务开头（`BEGIN IMMEDIATE`）与行锁（`FOR UPDATE`）、迁移互斥（MySQL `GET_LOCK`）。时间统一由 Rust 生成 UTC 文本绑定，不依赖库函数。
 
@@ -254,7 +273,7 @@ Relay 对每个成功转发的请求做 **预扣 → 解析 usage → 结算（�
 
 渠道表单的模型区是一张表：模型名、上游模型名、方言。预设带 `default_dialect` 和前缀规则，添加模型时按「最长前缀命中，否则默认方言」填好，可以逐行改。千帆的 `ernie-`、`qwen` 填 `qianfan_ernie`；OpenRouter、硅基流动等聚合渠道填 `opaque`。
 
-价格页按协议选择原厂方言。建议先取 `vendor` 与模型家族一致的渠道上的行方言，没有再查内置前缀表（`deepseek-`、`qwen`、`kimi-`、`glm-`、`doubao-`、`MiniMax-`、`hunyuan-`、`ernie-`）。建议带来源，管理员确认后保存。`/api/admin/meta` 返回协议、转发模式、鉴权方式和方言列表。
+价格页按协议选择原厂方言。建议先取 `vendor` 与模型家族一致的渠道上的行方言，没有再查内置前缀表（`deepseek-`、`qwen`、`kimi-`、`glm-`、`doubao-`、`MiniMax-`、`hunyuan-`、`ernie-`）。建议带来源，管理员确认后保存。`/api/admin/meta` 返回协议、转发模式、鉴权方式和方言列表。渠道表单按鉴权方式切换凭据输入：静态 Key 用单行，JSON 凭据用多行，并填写 `auth_extra` 里的组织、项目、工作区和 WIF 字段。
 
 ## 入口限额
 

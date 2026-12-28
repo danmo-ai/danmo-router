@@ -141,11 +141,7 @@ async fn meta(_admin: AdminUser) -> ApiResult<Json<Value>> {
         "data": {
             "protocols": protocols,
             "relay_modes": [RelayMode::Passthrough.as_str(), RelayMode::Convert.as_str()],
-            "auth_styles": [
-                AuthStyle::Bearer.as_str(),
-                AuthStyle::XApiKey.as_str(),
-                AuthStyle::XGoogApiKey.as_str(),
-            ],
+            "auth_styles": AuthStyle::ALL.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             "usage_adapters": usage_adapters,
             "dialects": dialect::DIALECTS,
         }
@@ -184,6 +180,8 @@ struct ChannelBody {
     upstream_protocol: String,
     #[serde(default = "default_auth_style")]
     auth_style: String,
+    #[serde(default)]
+    auth_extra: String,
     #[serde(default = "default_true")]
     inject_stream_usage: bool,
     #[serde(default)]
@@ -230,6 +228,7 @@ impl ChannelBody {
             relay_mode: self.relay_mode,
             upstream_protocol: self.upstream_protocol,
             auth_style: self.auth_style,
+            auth_extra: self.auth_extra,
             inject_stream_usage: self.inject_stream_usage,
             default_dialect: self.default_dialect,
             vendor: self.vendor,
@@ -267,7 +266,8 @@ async fn create_channel(
     _admin: AdminUser,
     Json(body): Json<ChannelBody>,
 ) -> ApiResult<Json<Value>> {
-    if body.key.is_empty() {
+    let style = AuthStyle::parse(&body.auth_style);
+    if body.key.is_empty() && !style.is_some_and(|s| s.allows_empty_key()) {
         return Err(AppError::BadRequest("key is required".into()).into());
     }
     let ch = channel::create_channel(&state.pool, &state.config.encryption_key, body.into_input())

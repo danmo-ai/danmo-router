@@ -1,5 +1,5 @@
-use danmo_core::protocol::AuthStyle;
 use danmo_core::services::channel;
+use danmo_core::upstream_auth;
 use danmo_core::{AppError, AppResult, Config, DbPool};
 use serde_json::{json, Value};
 use std::time::Instant;
@@ -7,23 +7,16 @@ use std::time::Instant;
 /// Asks the upstream `{base_url}/models` with the channel's auth style. Does not bill.
 pub async fn test_channel(pool: &DbPool, config: &Config, id: i64) -> AppResult<Value> {
     let channel = channel::get_by_id(pool, id).await?;
-    let key = channel::decrypt_channel_key(&config.encryption_key, &channel).await?;
-    let url = models_url(&channel.base_url);
+    let auth = upstream_auth::authorize(pool, &config.encryption_key, &channel).await?;
+    let url = upstream_auth::append_query(&models_url(&channel.base_url), &auth.query_pairs());
+    let shown = models_url(&channel.base_url);
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| AppError::BadRequest(format!("http client: {e}")))?;
     let mut req = client.get(&url);
-    match channel.auth() {
-        AuthStyle::Bearer => {
-            req = req.bearer_auth(key);
-        }
-        AuthStyle::XApiKey => {
-            req = req.header("x-api-key", key);
-        }
-        AuthStyle::XGoogApiKey => {
-            req = req.header("x-goog-api-key", key);
-        }
+    for (name, value) in auth.headers() {
+        req = req.header(name, value);
     }
     let started = Instant::now();
     let result = req.send().await;
@@ -42,7 +35,7 @@ pub async fn test_channel(pool: &DbPool, config: &Config, id: i64) -> AppResult<
                 "ok": ok,
                 "status": status,
                 "latency_ms": latency_ms,
-                "url": url,
+                "url": shown,
                 "error": error,
             }))
         }
@@ -50,7 +43,7 @@ pub async fn test_channel(pool: &DbPool, config: &Config, id: i64) -> AppResult<
             "ok": false,
             "status": 0,
             "latency_ms": latency_ms,
-            "url": url,
+            "url": shown,
             "error": summarize(&err.to_string()),
         })),
     }

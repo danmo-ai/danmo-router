@@ -262,6 +262,7 @@ mod tests {
             relay_mode: "passthrough".into(),
             upstream_protocol: "openai_chat".into(),
             auth_style: "bearer".into(),
+            auth_extra: String::new(),
             inject_stream_usage: 1,
             default_dialect: "standard".into(),
             vendor: String::new(),

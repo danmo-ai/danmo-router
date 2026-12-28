@@ -10,6 +10,7 @@ pub mod models;
 pub mod protocol;
 pub mod routing;
 pub mod services;
+pub mod upstream_auth;
 pub mod usage;
 
 pub use billing::BillingSession;

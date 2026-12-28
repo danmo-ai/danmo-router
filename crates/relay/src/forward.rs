@@ -203,8 +203,14 @@ pub async fn handle(state: &RelayState, inbound: Inbound) -> RelayResult<Respons
         let ch = candidate.channel;
         exclude.push(ch.id);
 
-        let key = match channel::decrypt_channel_key(&state.config.encryption_key, &ch).await {
-            Ok(k) => k,
+        let auth = match danmo_core::upstream_auth::authorize(
+            &state.pool,
+            &state.config.encryption_key,
+            &ch,
+        )
+        .await
+        {
+            Ok(auth) => auth,
             Err(e) => {
                 last_error = e.to_string();
                 last_status = None;
@@ -242,14 +248,16 @@ pub async fn handle(state: &RelayState, inbound: Inbound) -> RelayResult<Respons
             }
         };
 
-        let url = upstream::url(
-            &ch.base_url,
-            upstream_protocol,
-            &upstream_model,
-            parsed.stream,
+        let url = upstream::request_url(
+            &upstream::url(
+                &ch.base_url,
+                upstream_protocol,
+                &upstream_model,
+                parsed.stream,
+            ),
+            &auth,
         );
-        let headers =
-            upstream::request_headers(&inbound.headers, upstream_protocol, ch.auth(), &key);
+        let headers = upstream::request_headers(&inbound.headers, upstream_protocol, &auth);
         let response = match state
             .http
             .post(&url)

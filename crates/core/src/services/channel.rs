@@ -4,6 +4,7 @@ use crate::dialect;
 use crate::error::{AppError, AppResult};
 use crate::models::{Channel, ChannelModel};
 use crate::protocol::{AuthStyle, Protocol, RelayMode};
+use crate::upstream_auth::{self, AuthExtra};
 use serde::{Deserialize, Serialize};
 
 /// One model row of a channel. An empty `upstream_dialect` takes the channel's default.
@@ -56,6 +57,7 @@ pub struct ChannelInput {
     pub relay_mode: String,
     pub upstream_protocol: String,
     pub auth_style: String,
+    pub auth_extra: String,
     pub inject_stream_usage: bool,
     pub default_dialect: String,
     pub vendor: String,
@@ -76,6 +78,7 @@ impl Default for ChannelInput {
             relay_mode: RelayMode::Passthrough.as_str().into(),
             upstream_protocol: Protocol::OpenaiChat.as_str().into(),
             auth_style: AuthStyle::Bearer.as_str().into(),
+            auth_extra: String::new(),
             inject_stream_usage: true,
             default_dialect: dialect::STANDARD.into(),
             vendor: String::new(),
@@ -103,11 +106,12 @@ impl ChannelInput {
                 "{protocol} channels cannot convert; use passthrough"
             )));
         }
-        if AuthStyle::parse(&self.auth_style).is_none() {
-            return Err(AppError::BadRequest(format!(
-                "invalid auth_style '{}'",
-                self.auth_style
-            )));
+        let style = AuthStyle::parse(&self.auth_style).ok_or_else(|| {
+            AppError::BadRequest(format!("invalid auth_style '{}'", self.auth_style))
+        })?;
+        let extra = AuthExtra::parse(&self.auth_extra)?;
+        if !self.key.is_empty() {
+            upstream_auth::validate_secret(style, &self.key, &extra)?;
         }
         let default = match self.default_dialect.trim() {
             "" => dialect::STANDARD,
@@ -158,6 +162,11 @@ pub async fn create_channel(
     input: ChannelInput,
 ) -> AppResult<Channel> {
     let rows = input.validate()?;
+    let style = AuthStyle::parse(&input.auth_style).unwrap();
+    let extra = AuthExtra::parse(&input.auth_extra)?;
+    if input.key.is_empty() {
+        upstream_auth::validate_secret(style, "", &extra)?;
+    }
     let key_enc = crypto::encrypt_secret(enc_key, &input.key).map_err(AppError::Other)?;
     let engine = db::engine(pool);
     let now = db::now();
@@ -166,9 +175,9 @@ pub async fn create_channel(
         r#"
         INSERT INTO channels
             (name, type, key_enc, base_url, group_name, priority, weight, status,
-             relay_mode, upstream_protocol, auth_style, inject_stream_usage,
+             relay_mode, upstream_protocol, auth_style, auth_extra, inject_stream_usage,
              default_dialect, vendor, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?){}
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?){}
         "#,
         engine.returning_id()
     );
@@ -184,6 +193,7 @@ pub async fn create_channel(
         .bind(&input.relay_mode)
         .bind(&input.upstream_protocol)
         .bind(&input.auth_style)
+        .bind(AuthExtra::parse(&input.auth_extra)?.to_stored())
         .bind(i64::from(input.inject_stream_usage))
         .bind(default_dialect(&input))
         .bind(input.vendor.trim())
@@ -216,7 +226,7 @@ pub async fn update_channel(
         UPDATE channels SET
             name = ?, type = ?, key_enc = ?, base_url = ?,
             group_name = ?, priority = ?, weight = ?, status = ?,
-            relay_mode = ?, upstream_protocol = ?, auth_style = ?,
+            relay_mode = ?, upstream_protocol = ?, auth_style = ?, auth_extra = ?,
             inject_stream_usage = ?, default_dialect = ?, vendor = ?,
             updated_at = ?
         WHERE id = ?
@@ -233,6 +243,7 @@ pub async fn update_channel(
     .bind(&input.relay_mode)
     .bind(&input.upstream_protocol)
     .bind(&input.auth_style)
+    .bind(AuthExtra::parse(&input.auth_extra)?.to_stored())
     .bind(i64::from(input.inject_stream_usage))
     .bind(default_dialect(&input))
     .bind(input.vendor.trim())

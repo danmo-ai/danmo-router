@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/sqlite/003_channel_models.sql"),
     include_str!("../../migrations/sqlite/004_redemptions.sql"),
     include_str!("../../migrations/sqlite/005_log_daily.sql"),
+    include_str!("../../migrations/sqlite/006_upstream_auth.sql"),
 ];
 
 impl SqlEngine for Sqlite {
