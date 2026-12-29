@@ -110,11 +110,87 @@ function parseExtra(raw: string | undefined): AuthExtraForm {
   }
 }
 
-function packExtra(extra: AuthExtraForm): string {
+type ExtraField = Exclude<keyof AuthExtraForm, 'extra_headers'>
+
+function isAzureTarget(vendor: string, baseUrl: string): boolean {
+  return vendor === 'azure' || /azure/i.test(baseUrl)
+}
+
+function isOpenAIProtocol(protocol: string): boolean {
+  return protocol === 'openai_chat' || protocol === 'openai_responses' || protocol === 'embeddings'
+}
+
+/** Extra fields that belong to the selected auth style and upstream protocol. */
+function visibleExtra(
+  style: string,
+  protocol: string,
+  vendor: string,
+  baseUrl: string,
+): Set<ExtraField> {
+  const show = new Set<ExtraField>()
+  const openai = () => {
+    show.add('openai_organization')
+    show.add('openai_project')
+  }
+  const anthropic = () => show.add('anthropic_workspace_id')
+  const gcp = () => show.add('gcp_user_project')
+  const azureVersion = () => show.add('api_version')
+
+  switch (style) {
+    case 'bearer':
+      if (isOpenAIProtocol(protocol)) openai()
+      if (protocol === 'anthropic_messages') anthropic()
+      if (protocol === 'gemini') gcp()
+      if (isAzureTarget(vendor, baseUrl)) azureVersion()
+      break
+    case 'x_api_key':
+      anthropic()
+      break
+    case 'x_goog_api_key':
+    case 'query_key':
+      gcp()
+      break
+    case 'api_key':
+      azureVersion()
+      break
+    case 'gcp_json':
+      gcp()
+      show.add('token_url')
+      break
+    case 'azure_ad':
+      azureVersion()
+      show.add('token_url')
+      break
+    case 'anthropic_oauth':
+      anthropic()
+      show.add('client_id')
+      show.add('token_url')
+      break
+    case 'openai_wif':
+      openai()
+      show.add('identity_token_file')
+      show.add('identity_provider_id')
+      show.add('service_account_id')
+      show.add('client_id')
+      show.add('token_url')
+      break
+    case 'anthropic_wif':
+      anthropic()
+      show.add('identity_token_file')
+      show.add('federation_rule_id')
+      show.add('organization_id')
+      show.add('service_account_id')
+      show.add('token_url')
+      break
+  }
+  return show
+}
+
+function packExtra(extra: AuthExtraForm, visible: Set<ExtraField>): string {
   const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(extra)) {
-    if (k === 'extra_headers') continue
-    if (v.trim()) out[k] = v.trim()
+  for (const key of visible) {
+    const value = extra[key].trim()
+    if (value) out[key] = value
   }
   if (extra.extra_headers.trim()) {
     out.extra_headers = JSON.parse(extra.extra_headers)
@@ -122,23 +198,70 @@ function packExtra(extra: AuthExtraForm): string {
   return Object.keys(out).length ? JSON.stringify(out) : ''
 }
 
+function keyLabel(style: string, editing: boolean): string {
+  const base = (() => {
+    switch (style) {
+      case 'gcp_json':
+        return '服务账号 / 用户 OAuth JSON'
+      case 'azure_ad':
+        return 'Entra 客户端凭据 JSON'
+      case 'anthropic_oauth':
+        return 'OAuth 凭据 JSON'
+      case 'openai_wif':
+      case 'anthropic_wif':
+        return '身份令牌'
+      case 'query_key':
+        return 'API Key（写入 URL）'
+      case 'api_key':
+        return 'Azure API Key'
+      case 'x_goog_api_key':
+        return 'Gemini API Key'
+      case 'x_api_key':
+        return 'API Key（x-api-key）'
+      default:
+        return 'API Key / 访问令牌'
+    }
+  })()
+  return editing ? `${base}（留空不改）` : base
+}
+
 function keyHint(style: string): string {
   switch (style) {
     case 'gcp_json':
       return '粘贴服务账号 JSON，或 authorized_user JSON（含 refresh_token）。进程会换成 Bearer 访问令牌。'
     case 'azure_ad':
-      return 'JSON：{"tenant_id","client_id","client_secret"}。也可改用 bearer 直接贴短期 Entra 令牌。'
+      return 'JSON：tenant_id、client_id、client_secret。也可改用 Bearer 直接贴短期 Entra 令牌。'
     case 'anthropic_oauth':
-      return 'JSON：access_token / refresh_token / client_id。过期后自动刷新并写回。'
+      return 'JSON：access_token、refresh_token、client_id。过期后自动刷新并写回。'
     case 'openai_wif':
     case 'anthropic_wif':
       return '可留空，改为填写下方身份令牌文件。也可粘贴身份 JWT，或 {"identity_token":"..."}。'
     case 'bearer':
-      return 'OpenAI / Azure / Anthropic / Google 的 API Key 或已换好的访问令牌。'
+      return 'OpenAI / Azure / Anthropic / Google 的 API Key，或已经换好的访问令牌。'
     case 'query_key':
       return 'Gemini 或 Vertex API Key，转发时写入 URL 的 key 参数。'
     case 'api_key':
       return 'Azure OpenAI 资源密钥，写入 api-key 头。'
+    case 'x_api_key':
+      return '写入 x-api-key 头。访问令牌请改用 Bearer。'
+    case 'x_goog_api_key':
+      return '写入 x-goog-api-key 头。'
+    default:
+      return ''
+  }
+}
+
+function keyPlaceholder(style: string): string {
+  switch (style) {
+    case 'gcp_json':
+      return '{ "type": "service_account", "private_key": "...", "client_email": "..." }'
+    case 'azure_ad':
+      return '{ "tenant_id": "", "client_id": "", "client_secret": "" }'
+    case 'anthropic_oauth':
+      return '{ "access_token": "", "refresh_token": "", "client_id": "" }'
+    case 'openai_wif':
+    case 'anthropic_wif':
+      return '身份 JWT，或 { "identity_token": "..." }'
     default:
       return ''
   }
@@ -220,6 +343,7 @@ export function ChannelFormPage() {
       auth_style: p.auth_style,
       default_dialect: p.default_dialect,
     }))
+    setExtra({ ...EMPTY_EXTRA })
     setRules(p.rules ?? [])
     setRows(rowsFor(p.models, p.default_dialect, p.rules ?? []))
     setNewModels('')
@@ -250,9 +374,15 @@ export function ChannelFormPage() {
     const pending = rowsFor(newModels, form.default_dialect, rules).filter(
       (r) => !rows.some((x) => x.model === r.model),
     )
+    const visible = visibleExtra(form.auth_style, form.upstream_protocol, form.vendor, form.base_url)
+    const wif = form.auth_style === 'openai_wif' || form.auth_style === 'anthropic_wif'
+    if (editing === null && wif && !form.key.trim() && !extra.identity_token_file.trim()) {
+      setError('工作负载身份需要身份令牌，或填写身份令牌文件')
+      return
+    }
     let auth_extra = ''
     try {
-      auth_extra = packExtra(extra)
+      auth_extra = packExtra(extra, visible)
     } catch {
       setError('额外请求头必须是 JSON 对象')
       return
@@ -272,6 +402,10 @@ export function ChannelFormPage() {
 
   const groups = [...new Set(CHANNEL_PRESETS.map((p) => p.group))]
   const canConvert = form.upstream_protocol !== 'embeddings'
+  const jsonKey = JSON_AUTH_STYLES.has(form.auth_style)
+  const wif = form.auth_style === 'openai_wif' || form.auth_style === 'anthropic_wif'
+  const extraFields = visibleExtra(form.auth_style, form.upstream_protocol, form.vendor, form.base_url)
+  const showExtra = (field: ExtraField) => extraFields.has(field)
 
   if (loading) return <p className="text-sm text-muted-foreground">加载中...</p>
 
@@ -369,26 +503,7 @@ export function ChannelFormPage() {
                 required
               />
             </Field>
-            <Field
-              label={editing !== null ? '上游凭据（留空不改）' : '上游凭据'}
-              hint={keyHint(form.auth_style)}
-            >
-              {JSON_AUTH_STYLES.has(form.auth_style) ? (
-                <Textarea
-                  value={form.key}
-                  onChange={(e) => setForm({ ...form, key: e.target.value })}
-                  required={editing === null && form.auth_style !== 'openai_wif' && form.auth_style !== 'anthropic_wif'}
-                  className="min-h-32 font-mono text-xs"
-                />
-              ) : (
-                <Input
-                  value={form.key}
-                  onChange={(e) => setForm({ ...form, key: e.target.value })}
-                  required={editing === null}
-                />
-              )}
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="上游协议">
                 <Select value={form.upstream_protocol} onValueChange={setProtocol}>
                   <SelectTrigger className="w-full">
@@ -422,24 +537,192 @@ export function ChannelFormPage() {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="鉴权方式">
-                <Select
-                  value={form.auth_style}
-                  onValueChange={(auth_style) => setForm({ ...form, auth_style })}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(meta?.auth_styles ?? Object.keys(AUTH_LABELS)).map((a) => (
-                      <SelectItem key={a} value={a}>
-                        {AUTH_LABELS[a] ?? a}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
             </div>
+            <Field label="鉴权方式">
+              <Select
+                value={form.auth_style}
+                onValueChange={(auth_style) => setForm({ ...form, auth_style })}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(meta?.auth_styles ?? Object.keys(AUTH_LABELS)).map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {AUTH_LABELS[a] ?? a}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={keyLabel(form.auth_style, editing !== null)} hint={keyHint(form.auth_style)}>
+              {jsonKey ? (
+                <Textarea
+                  value={form.key}
+                  onChange={(e) => setForm({ ...form, key: e.target.value })}
+                  required={editing === null && !wif}
+                  placeholder={keyPlaceholder(form.auth_style)}
+                  spellCheck={false}
+                  autoComplete="off"
+                  rows={form.auth_style === 'gcp_json' ? 12 : 6}
+                  className={
+                    form.auth_style === 'gcp_json'
+                      ? 'min-h-56 font-mono text-xs'
+                      : 'min-h-36 font-mono text-xs'
+                  }
+                />
+              ) : (
+                <Input
+                  type="password"
+                  value={form.key}
+                  onChange={(e) => setForm({ ...form, key: e.target.value })}
+                  required={editing === null}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder={editing !== null ? '留空则保持原凭据' : undefined}
+                />
+              )}
+            </Field>
+            {extraFields.size > 0 ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {showExtra('openai_organization') ? (
+                  <Field label="OpenAI Organization" hint="写入 OpenAI-Organization。旧版用户 Key 跨组织时填写">
+                    <Input
+                      value={extra.openai_organization}
+                      onChange={(e) => setExtra({ ...extra, openai_organization: e.target.value })}
+                      placeholder="org-..."
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('openai_project') ? (
+                  <Field label="OpenAI Project" hint="写入 OpenAI-Project">
+                    <Input
+                      value={extra.openai_project}
+                      onChange={(e) => setExtra({ ...extra, openai_project: e.target.value })}
+                      placeholder="proj_..."
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('anthropic_workspace_id') ? (
+                  <Field label="Anthropic Workspace" hint="组织级 Key 或 WIF 多工作区时填写">
+                    <Input
+                      value={extra.anthropic_workspace_id}
+                      onChange={(e) => setExtra({ ...extra, anthropic_workspace_id: e.target.value })}
+                      placeholder="wrkspc_..."
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('gcp_user_project') ? (
+                  <Field label="Google 配额项目" hint="写入 x-goog-user-project。OAuth 或 Vertex 需要配额项目时填写">
+                    <Input
+                      value={extra.gcp_user_project}
+                      onChange={(e) => setExtra({ ...extra, gcp_user_project: e.target.value })}
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('api_version') ? (
+                  <Field label="API Version" hint="Azure 带日期的接口需要；/openai/v1 可留空">
+                    <Input
+                      value={extra.api_version}
+                      onChange={(e) => setExtra({ ...extra, api_version: e.target.value })}
+                      placeholder="2024-10-21"
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('identity_token_file') ? (
+                  <Field
+                    className="sm:col-span-2"
+                    label="身份令牌文件"
+                    hint="每次换票重新读取，例如 Kubernetes projected token。填写后上方身份令牌可留空"
+                  >
+                    <Input
+                      value={extra.identity_token_file}
+                      onChange={(e) => setExtra({ ...extra, identity_token_file: e.target.value })}
+                      placeholder="/var/run/secrets/token"
+                      className="font-mono text-xs"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('identity_provider_id') ? (
+                  <Field label="Identity Provider ID" hint="OpenAI 工作负载身份必填">
+                    <Input
+                      value={extra.identity_provider_id}
+                      onChange={(e) => setExtra({ ...extra, identity_provider_id: e.target.value })}
+                      required
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('federation_rule_id') ? (
+                  <Field label="Federation Rule ID" hint="Anthropic 工作负载身份必填">
+                    <Input
+                      value={extra.federation_rule_id}
+                      onChange={(e) => setExtra({ ...extra, federation_rule_id: e.target.value })}
+                      required
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('organization_id') ? (
+                  <Field label="Organization ID" hint="Anthropic 工作负载身份必填">
+                    <Input
+                      value={extra.organization_id}
+                      onChange={(e) => setExtra({ ...extra, organization_id: e.target.value })}
+                      required
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('service_account_id') ? (
+                  <Field label="Service Account ID" hint="工作负载身份必填">
+                    <Input
+                      value={extra.service_account_id}
+                      onChange={(e) => setExtra({ ...extra, service_account_id: e.target.value })}
+                      required
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('client_id') ? (
+                  <Field
+                    label="Client ID"
+                    hint={
+                      form.auth_style === 'anthropic_oauth'
+                        ? '刷新令牌时使用。也可写在上方凭据 JSON 里'
+                        : 'OpenAI 工作负载身份可选'
+                    }
+                  >
+                    <Input
+                      value={extra.client_id}
+                      onChange={(e) => setExtra({ ...extra, client_id: e.target.value })}
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+                {showExtra('token_url') ? (
+                  <Field
+                    className="sm:col-span-2"
+                    label="换票地址"
+                    hint="留空使用官方地址。测试或私有端点时覆盖"
+                  >
+                    <Input
+                      type="url"
+                      value={extra.token_url}
+                      onChange={(e) => setExtra({ ...extra, token_url: e.target.value })}
+                      placeholder="https://"
+                      autoComplete="off"
+                    />
+                  </Field>
+                ) : null}
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -554,86 +837,14 @@ export function ChannelFormPage() {
               />
               流式请求补 include_usage（计费需要）
             </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="OpenAI-Organization" hint="旧版用户 Key 跨组织时填写">
-                <Input
-                  value={extra.openai_organization}
-                  onChange={(e) => setExtra({ ...extra, openai_organization: e.target.value })}
-                />
-              </Field>
-              <Field label="OpenAI-Project">
-                <Input
-                  value={extra.openai_project}
-                  onChange={(e) => setExtra({ ...extra, openai_project: e.target.value })}
-                />
-              </Field>
-              <Field label="anthropic-workspace-id" hint="组织级 Developer Key 或 WIF 多工作区时填写">
-                <Input
-                  value={extra.anthropic_workspace_id}
-                  onChange={(e) => setExtra({ ...extra, anthropic_workspace_id: e.target.value })}
-                />
-              </Field>
-              <Field label="x-goog-user-project" hint="Google OAuth 调用需要配额项目时填写">
-                <Input
-                  value={extra.gcp_user_project}
-                  onChange={(e) => setExtra({ ...extra, gcp_user_project: e.target.value })}
-                />
-              </Field>
-              <Field label="api-version" hint="Azure 带日期的接口需要；/openai/v1 可留空">
-                <Input
-                  value={extra.api_version}
-                  onChange={(e) => setExtra({ ...extra, api_version: e.target.value })}
-                />
-              </Field>
-              <Field label="身份令牌文件" hint="WIF：每次换票重新读取，例如 Kubernetes projected token">
-                <Input
-                  value={extra.identity_token_file}
-                  onChange={(e) => setExtra({ ...extra, identity_token_file: e.target.value })}
-                />
-              </Field>
-              <Field label="OpenAI identity_provider_id">
-                <Input
-                  value={extra.identity_provider_id}
-                  onChange={(e) => setExtra({ ...extra, identity_provider_id: e.target.value })}
-                />
-              </Field>
-              <Field label="service_account_id">
-                <Input
-                  value={extra.service_account_id}
-                  onChange={(e) => setExtra({ ...extra, service_account_id: e.target.value })}
-                />
-              </Field>
-              <Field label="Anthropic federation_rule_id">
-                <Input
-                  value={extra.federation_rule_id}
-                  onChange={(e) => setExtra({ ...extra, federation_rule_id: e.target.value })}
-                />
-              </Field>
-              <Field label="Anthropic organization_id">
-                <Input
-                  value={extra.organization_id}
-                  onChange={(e) => setExtra({ ...extra, organization_id: e.target.value })}
-                />
-              </Field>
-              <Field label="client_id" hint="OpenAI WIF 可选；Anthropic OAuth 刷新需要">
-                <Input
-                  value={extra.client_id}
-                  onChange={(e) => setExtra({ ...extra, client_id: e.target.value })}
-                />
-              </Field>
-              <Field label="token_url" hint="覆盖默认换票地址，测试或私有端点时使用">
-                <Input
-                  value={extra.token_url}
-                  onChange={(e) => setExtra({ ...extra, token_url: e.target.value })}
-                />
-              </Field>
-            </div>
             <Field label="额外上游请求头" hint="JSON 对象。鉴权头由上面的方式写入，这里用于厂商附加头。">
               <Textarea
                 value={extra.extra_headers}
                 onChange={(e) => setExtra({ ...extra, extra_headers: e.target.value })}
-                className="min-h-20 font-mono text-xs"
+                className="min-h-28 font-mono text-xs"
                 placeholder='{"X-Custom":"value"}'
+                spellCheck={false}
+                rows={4}
               />
             </Field>
             <p className="text-xs leading-relaxed text-muted-foreground">
