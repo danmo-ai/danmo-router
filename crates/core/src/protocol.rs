@@ -72,29 +72,86 @@ impl RelayMode {
     }
 }
 
+/// How a channel authenticates to its upstream. Static styles send the stored
+/// secret as-is; the others mint or refresh a short-lived token first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthStyle {
+    /// `Authorization: Bearer` — OpenAI API keys and access tokens, Anthropic
+    /// developer keys and OAuth/WIF tokens, Google OAuth access tokens, Azure
+    /// Entra tokens.
     Bearer,
+    /// Anthropic legacy `x-api-key`. Access tokens must not use this header.
     XApiKey,
+    /// Gemini `x-goog-api-key`.
     XGoogApiKey,
+    /// Azure OpenAI / Foundry `api-key`.
+    ApiKey,
+    /// Gemini and Vertex API keys as `?key=`.
+    QueryKey,
+    /// Google service-account JSON or authorized-user JSON. Exchanges for a
+    /// Bearer access token.
+    GcpJson,
+    /// Azure Entra client-credentials JSON. Exchanges for a Bearer token.
+    AzureAd,
+    /// Anthropic OAuth credential JSON. Refreshes the access token when needed.
+    AnthropicOauth,
+    /// OpenAI workload identity federation. Reads an identity token and
+    /// exchanges it for a Bearer access token.
+    OpenaiWif,
+    /// Anthropic workload identity federation. Reads an identity token and
+    /// exchanges it for a Bearer access token.
+    AnthropicWif,
 }
 
 impl AuthStyle {
+    pub const ALL: [AuthStyle; 10] = [
+        AuthStyle::Bearer,
+        AuthStyle::XApiKey,
+        AuthStyle::XGoogApiKey,
+        AuthStyle::ApiKey,
+        AuthStyle::QueryKey,
+        AuthStyle::GcpJson,
+        AuthStyle::AzureAd,
+        AuthStyle::AnthropicOauth,
+        AuthStyle::OpenaiWif,
+        AuthStyle::AnthropicWif,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             AuthStyle::Bearer => "bearer",
             AuthStyle::XApiKey => "x_api_key",
             AuthStyle::XGoogApiKey => "x_goog_api_key",
+            AuthStyle::ApiKey => "api_key",
+            AuthStyle::QueryKey => "query_key",
+            AuthStyle::GcpJson => "gcp_json",
+            AuthStyle::AzureAd => "azure_ad",
+            AuthStyle::AnthropicOauth => "anthropic_oauth",
+            AuthStyle::OpenaiWif => "openai_wif",
+            AuthStyle::AnthropicWif => "anthropic_wif",
         }
     }
 
     pub fn parse(s: &str) -> Option<AuthStyle> {
-        match s {
-            "bearer" => Some(AuthStyle::Bearer),
-            "x_api_key" => Some(AuthStyle::XApiKey),
-            "x_goog_api_key" => Some(AuthStyle::XGoogApiKey),
-            _ => None,
-        }
+        AuthStyle::ALL.into_iter().find(|style| style.as_str() == s)
+    }
+
+    /// Workload identity can run with an empty stored secret when the identity
+    /// token is read from a file named in `auth_extra`.
+    pub fn allows_empty_key(self) -> bool {
+        matches!(self, AuthStyle::OpenaiWif | AuthStyle::AnthropicWif)
+    }
+
+    /// The stored secret is a JSON document rather than a single token.
+    pub fn key_is_json(self) -> bool {
+        matches!(
+            self,
+            AuthStyle::GcpJson
+                | AuthStyle::AzureAd
+                | AuthStyle::AnthropicOauth
+                | AuthStyle::OpenaiWif
+                | AuthStyle::AnthropicWif
+        )
     }
 }

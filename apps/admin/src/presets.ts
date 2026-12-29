@@ -46,9 +46,33 @@ export const CHANNEL_PRESETS: ChannelPreset[] = [
   { id: 'relay-messages', group: '三方', label: 'new-api / one-api 中转 · Anthropic Messages', type: 'relay', vendor: '', base_url: 'https://relay.example.com', upstream_protocol: messages, auth_style: 'x_api_key', models: '', default_dialect: 'opaque' },
   { id: 'openai', group: '海外原厂', label: 'OpenAI · Chat', type: 'openai', vendor: 'openai', base_url: 'https://api.openai.com/v1', upstream_protocol: chat, auth_style: 'bearer', models: 'gpt-4o-mini', default_dialect: 'standard' },
   { id: 'openai-responses', group: '海外原厂', label: 'OpenAI · Responses', type: 'openai', vendor: 'openai', base_url: 'https://api.openai.com/v1', upstream_protocol: responses, auth_style: 'bearer', models: 'gpt-5', default_dialect: 'standard' },
+  { id: 'azure-openai', group: '海外原厂', label: 'Azure OpenAI · Chat', type: 'azure', vendor: 'openai', base_url: 'https://YOUR-RESOURCE.openai.azure.com/openai/v1', upstream_protocol: chat, auth_style: 'api_key', models: 'gpt-4o-mini', default_dialect: 'standard' },
   { id: 'anthropic', group: '海外原厂', label: 'Anthropic · Messages', type: 'anthropic', vendor: 'anthropic', base_url: 'https://api.anthropic.com', upstream_protocol: messages, auth_style: 'x_api_key', models: 'claude-sonnet-4-5', default_dialect: 'standard' },
+  { id: 'anthropic-bearer', group: '海外原厂', label: 'Anthropic · Bearer / OAuth 令牌', type: 'anthropic', vendor: 'anthropic', base_url: 'https://api.anthropic.com', upstream_protocol: messages, auth_style: 'bearer', models: 'claude-sonnet-4-5', default_dialect: 'standard' },
   { id: 'gemini', group: '海外原厂', label: 'Google Gemini', type: 'gemini', vendor: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', upstream_protocol: 'gemini', auth_style: 'x_goog_api_key', models: 'gemini-2.5-pro,gemini-2.5-flash', default_dialect: 'standard' },
+  { id: 'gemini-oauth', group: '海外原厂', label: 'Google Gemini · 服务账号 / OAuth', type: 'gemini', vendor: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', upstream_protocol: 'gemini', auth_style: 'gcp_json', models: 'gemini-2.5-pro,gemini-2.5-flash', default_dialect: 'standard' },
 ]
+
+export const AUTH_LABELS: Record<string, string> = {
+  bearer: 'Bearer（API Key / 访问令牌）',
+  x_api_key: 'x-api-key（Anthropic 兼容）',
+  x_goog_api_key: 'x-goog-api-key（Gemini）',
+  api_key: 'api-key（Azure）',
+  query_key: 'URL ?key=（Gemini / Vertex）',
+  gcp_json: 'Google 服务账号 / 用户 OAuth JSON',
+  azure_ad: 'Azure Entra 客户端凭据 JSON',
+  anthropic_oauth: 'Anthropic OAuth JSON',
+  openai_wif: 'OpenAI 工作负载身份',
+  anthropic_wif: 'Anthropic 工作负载身份',
+}
+
+export const JSON_AUTH_STYLES = new Set([
+  'gcp_json',
+  'azure_ad',
+  'anthropic_oauth',
+  'openai_wif',
+  'anthropic_wif',
+])
 
 /** Longest matching prefix rule, else the channel default. */
 export function dialectForModel(model: string, defaultDialect: string, rules: DialectRule[] = []): string {

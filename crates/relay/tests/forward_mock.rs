@@ -530,3 +530,102 @@ async fn exhausted_retries_keep_the_upstream_status() {
     assert_eq!(v["error"]["message"], "upstream status 529");
     assert_eq!(h.used_quota().await, 0);
 }
+
+#[tokio::test]
+async fn gemini_query_key_and_openai_scope_headers() {
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/gemini-2.5-flash:generateContent"))
+        .and(query_param("key", "sk-upstream"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "candidates": [{"content": {"parts": [{"text": "hi"}], "role": "model"}}],
+            "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1, "totalTokenCount": 4}
+        })))
+        .mount(&h.mock)
+        .await;
+    h.channel(ChannelInput {
+        upstream_protocol: "gemini".into(),
+        auth_style: "query_key".into(),
+        ..chat_channel("gemini-2.5-flash")
+    })
+    .await;
+    let (status, _, bytes) = h
+        .call(
+            "/v1beta/models/gemini-2.5-flash:generateContent",
+            &h.bearer(),
+            r#"{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}"#,
+        )
+        .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let req = &h.upstream_requests().await[0];
+    assert!(req.headers.get("x-goog-api-key").is_none());
+    assert!(req.url.query().unwrap_or("").contains("key=sk-upstream"));
+}
+
+#[tokio::test]
+async fn openai_organization_and_project_headers_are_sent() {
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(header("authorization", "Bearer sk-upstream"))
+        .and(header("openai-organization", "org-1"))
+        .and(header("openai-project", "proj-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3}
+        })))
+        .mount(&h.mock)
+        .await;
+    h.channel(ChannelInput {
+        auth_extra: r#"{"openai_organization":"org-1","openai_project":"proj-1"}"#.into(),
+        ..chat_channel("gpt-4o-mini")
+    })
+    .await;
+    let (status, _, bytes) = h
+        .call(
+            "/v1/chat/completions",
+            &[
+                ("authorization", format!("Bearer {}", h.key)),
+                ("openai-organization", "org-client".into()),
+            ],
+            r#"{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+}
+
+#[tokio::test]
+async fn azure_api_key_header() {
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/openai/v1/chat/completions"))
+        .and(header("api-key", "sk-upstream"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3}
+        })))
+        .mount(&h.mock)
+        .await;
+    h.channel(ChannelInput {
+        base_url: format!("{}/openai/v1", h.mock.uri()),
+        auth_style: "api_key".into(),
+        ..chat_channel("gpt-4o-mini")
+    })
+    .await;
+    let (status, _, bytes) = h
+        .call(
+            "/v1/chat/completions",
+            &h.bearer(),
+            r#"{"model":"gpt-4o-mini","messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    assert!(h.upstream_requests().await[0]
+        .headers
+        .get("authorization")
+        .is_none());
+}

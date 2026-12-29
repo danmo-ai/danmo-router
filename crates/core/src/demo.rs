@@ -300,6 +300,7 @@ async fn channel(
             relay_mode: relay_mode.into(),
             upstream_protocol: upstream_protocol.into(),
             auth_style: auth_style.into(),
+            auth_extra: String::new(),
             inject_stream_usage: true,
             default_dialect: default_dialect.into(),
             vendor: vendor.into(),
