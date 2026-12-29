@@ -206,25 +206,61 @@ pub fn resolve_portal_dirs(resource_dir: Option<PathBuf>) -> PortalDirs {
 }
 
 fn resolve_one(resource_dir: Option<&Path>, name: &str, repo_rel: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    // `cargo run` / unpackaged debug: prefer the repo Vite build over any leftover
-    // files Tauri may have copied next to the debug binary.
-    candidates.push(
+    portal_candidates(
+        resource_dir,
+        name,
+        repo_rel,
+        std::env::current_exe().ok().as_deref(),
+        prefer_bundled_portals(),
+    )
+    .into_iter()
+    .find(|path| is_portal_dir(path))
+}
+
+/// Packaged release builds must serve the Portals copied into the app bundle.
+/// `CARGO_MANIFEST_DIR` is compiled in, so a `.app` launched on the build
+/// machine would otherwise pick up `apps/{admin,user}/dist`. After
+/// `make portals-build` those dirs hold production `/assets/` files, which
+/// 404 under `/admin/` and `/user/`.
+fn prefer_bundled_portals() -> bool {
+    !cfg!(debug_assertions)
+}
+
+fn portal_candidates(
+    resource_dir: Option<&Path>,
+    name: &str,
+    repo_rel: &str,
+    exe: Option<&Path>,
+    prefer_bundled: bool,
+) -> Vec<PathBuf> {
+    let repo = [
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../")
             .join(name)
             .join("dist"),
-    );
-    candidates.push(PathBuf::from(repo_rel));
+        PathBuf::from(repo_rel),
+    ];
+    let mut bundled = Vec::new();
     if let Some(dir) = resource_dir {
-        candidates.push(dir.join("portals").join(name));
+        bundled.push(dir.join("portals").join(name));
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(exe) = exe {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("portals").join(name));
+            bundled.push(dir.join("portals").join(name));
         }
     }
-    candidates.into_iter().find(|path| is_portal_dir(path))
+
+    let mut candidates = Vec::new();
+    if prefer_bundled {
+        candidates.extend(bundled);
+        candidates.extend(repo);
+    } else {
+        // `cargo run` / unpackaged debug: prefer the repo Vite build over any leftover
+        // files Tauri may have copied next to the debug binary.
+        candidates.extend(repo);
+        candidates.extend(bundled);
+    }
+    candidates
 }
 
 fn is_portal_dir(path: &Path) -> bool {
@@ -267,6 +303,40 @@ mod tests {
             format!("<!doctype html><title>{marker}</title>"),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn packaged_release_prefers_bundled_portals_over_repo_dist() {
+        let resource = PathBuf::from("/bundle/Resources");
+        let exe = PathBuf::from("/bundle/MacOS/danmo-desktop");
+        let bundled = portal_candidates(
+            Some(resource.as_path()),
+            "admin",
+            "apps/admin/dist",
+            Some(exe.as_path()),
+            true,
+        );
+        assert_eq!(bundled[0], resource.join("portals").join("admin"));
+        assert!(
+            bundled
+                .iter()
+                .position(|path| path.ends_with(Path::new("admin").join("dist")))
+                .unwrap()
+                > 0
+        );
+
+        let debug = portal_candidates(
+            Some(resource.as_path()),
+            "admin",
+            "apps/admin/dist",
+            Some(exe.as_path()),
+            false,
+        );
+        assert!(debug[0].ends_with(Path::new("admin").join("dist")));
+        assert_eq!(
+            debug.last().unwrap(),
+            &exe.parent().unwrap().join("portals").join("admin")
+        );
     }
 
     async fn http_get(port: u16, path: &str) -> String {
