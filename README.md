@@ -90,6 +90,7 @@ make compose-up        # 整栈 Compose（edge 暴露 80/443）
 make run-relay         # 开发：仅转发 :3000
 make run-admin         # 开发：管理 API :3001 + Portal :5173
 make run-user          # 开发：用户 API :3002 + Portal :5174
+make app-icon          # 按丹墨家族风格重绘桌面与 Portal 图标
 make desktop           # 本机桌面应用（Portal + Tauri）
 ```
 
